@@ -16,6 +16,7 @@
  */
 import path from "node:path"
 import fs from "node:fs/promises"
+import fsSync from "node:fs"
 import { fileURLToPath } from "node:url"
 import { readText } from "./fsx.js"
 
@@ -46,7 +47,15 @@ const TRAITS: TraitMeta[] = [
 /** Directorio de traits del paquete — usado como fallback si el repo no trae `traits/`. */
 function bundledTraitsDir(): string {
   const here = path.dirname(fileURLToPath(import.meta.url))
-  return path.resolve(here, "..", "..", "traits")
+  const candidates = [
+    path.resolve(here, "..", "traits"),
+    path.resolve(here, "..", "..", "traits"),
+    path.resolve(here, "traits"),
+  ]
+  for (const c of candidates) {
+    if (fsSync.existsSync(c)) return c
+  }
+  return path.resolve(here, "..", "traits")
 }
 
 async function resolveTraitDir(projectRoot: string): Promise<string> {

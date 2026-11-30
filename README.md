@@ -15,10 +15,23 @@
 > A multi-agent orchestrator where **no task closes until build, tests and security gates actually pass** — with evidence saved on disk.
 
 [![npm](https://img.shields.io/npm/v/ai-office-cli?color=cb3837&label=npm&style=for-the-badge&logo=npm&logoColor=white)](https://www.npmjs.com/package/ai-office-cli)
-[![CI](https://img.shields.io/github/actions/workflow/status/SOCRAMbt/AI-OFFICE/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/SOCRAMbt/AI-OFFICE/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/SOCRAMbt/ai-office/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/SOCRAMbt/ai-office/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/SOCRAMbt/AI-OFFICE?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/AI-OFFICE/stargazers)
+[![Stars](https://img.shields.io/github/stars/SOCRAMbt/ai-office?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/ai-office/stargazers)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
+
+<!-- BEGIN GENERATED: facts -->
+| | |
+|---|---|
+| **Paquete** | `ai-office` v4.1.0 |
+| **Tools** | 18 |
+| **Hooks** | 7 |
+| **API de plugin** | `@opencode/plugin@1.19.6` |
+| **Node** | >=22 |
+| **Catálogo** | 258 agentes resolubles en 18 divisiones |
+| **Divisiones** | academic, design, engineering, finance, game-development, gis, healthcare, marketing, paid-media, product, project-management, research, sales, spatial-computing, specialized, strategy, support, testing |
+<!-- Catalog source: agency-agents @ 4e3ac3c -->
+<!-- END GENERATED: facts -->
 
 <br>
 
@@ -63,10 +76,10 @@ A live dashboard opens at `localhost:7333`. **No task turns green until its gate
 | Agent | Status | How it plugs in |
 |:---|:---:|:---|
 | **OpenCode** | ✅ Stable | Native plugin |
-| **Claude Code** | 🧪 Beta | Plugin + MCP server |
-| **Codex** | 🧪 Beta | MCP server (`config.toml`) |
-| **Cursor** | 🧪 Beta | MCP server (`.cursor/mcp.json`) |
-| **Gemini CLI** | 🧪 Beta | Extension |
+| **Claude Code** | 🧪 Experimental | Native plugin scaffold |
+| **Codex** | 🧪 Experimental | Native skill + `codex exec --json` runner |
+| **Cursor** | 🧪 Experimental | Native rules scaffold |
+| **Gemini CLI** | 🧪 Experimental | Native command scaffold |
 | **Any agent** | ✅ | `proof-of-done` skill (instructions only) |
 
 <details>
@@ -79,38 +92,36 @@ Restart OpenCode and run `/office <task>`.
 </details>
 
 <details>
-<summary><b>Claude Code</b> — plugin marketplace + MCP</summary>
+<summary><b>Claude Code</b> — native plugin scaffold</summary>
 
 ```bash
-claude plugin marketplace add SOCRAMbt/AI-OFFICE
-claude plugin install ai-office
+npx ai-office-cli install --platform claude-code
 ```
 Run `/office <task>` in any session.
 </details>
 
 <details>
-<summary><b>Codex</b> — MCP server via config.toml</summary>
+<summary><b>Codex</b> — native skill and CLI runner</summary>
 
 ```bash
-codex mcp add ai-office -- npx -y ai-office-mcp
+npx ai-office-cli install --platform codex
 ```
-Then ask: *"use ai-office to add input validation…"*
+Then ask Codex to use the `oficina` skill, or run `ai-office run "add input validation"`.
 </details>
 
 <details>
-<summary><b>Cursor</b> — MCP in .cursor/mcp.json</summary>
+<summary><b>Cursor</b> — native project rule</summary>
 
-Add to `.cursor/mcp.json`:
-```json
-{ "mcpServers": { "ai-office": { "command": "npx", "args": ["-y", "ai-office-mcp"] } } }
+```bash
+npx ai-office-cli install --platform cursor
 ```
 </details>
 
 <details>
-<summary><b>Gemini CLI</b> — extension install</summary>
+<summary><b>Gemini CLI</b> — native command scaffold</summary>
 
 ```bash
-gemini extensions install https://github.com/SOCRAMbt/AI-OFFICE
+npx ai-office-cli install --platform gemini
 ```
 </details>
 
@@ -118,7 +129,7 @@ gemini extensions install https://github.com/SOCRAMbt/AI-OFFICE
 <summary><b>Just the skill</b> — any agent, no dashboard</summary>
 
 ```bash
-npx skills add SOCRAMbt/AI-OFFICE --skill proof-of-done
+npx skills add SOCRAMbt/ai-office --skill proof-of-done
 ```
 Lightweight: rules only, no dashboard or gates engine.
 </details>
@@ -243,9 +254,9 @@ Yes. The `proof-of-done` skill is a set of rules you can drop into any agent's c
 
 ## Contributing
 
-Bugs and ideas → [issues](https://github.com/SOCRAMbt/AI-OFFICE/issues) · Dev setup → [DEVELOPING.md](DEVELOPING.md)
+Bugs and ideas → [issues](https://github.com/SOCRAMbt/ai-office/issues) · Dev setup → [DEVELOPING.md](DEVELOPING.md)
 
-Good first issues → [label](https://github.com/SOCRAMbt/AI-OFFICE/labels/good%20first%20issue)
+Good first issues → [label](https://github.com/SOCRAMbt/ai-office/labels/good%20first%20issue)
 
 ---
 

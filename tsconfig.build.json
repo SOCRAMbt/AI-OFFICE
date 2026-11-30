@@ -1,8 +1,14 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "rootDir": "src"
-  },
-  "include": ["src/**/*.ts"],
-  "exclude": ["tests", "**/*.test.ts"]
+  "files": [],
+  "references": [
+    { "path": "./packages/ai-office-core/tsconfig.build.json" },
+    { "path": "./packages/ai-office-cli/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-opencode/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-claudecode/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-codex/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-cursor/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-gemini/tsconfig.build.json" },
+    { "path": "./packages/ai-office-host-grok/tsconfig.build.json" }
+  ]
 }

@@ -19,10 +19,8 @@ import type {
   ModelConfig,
   InitConfig,
   ExecResult,
-  TokenUsage,
 } from 'ai-office-core/host';
 import { registerAdapter } from 'ai-office-core';
-import { z } from 'zod';
 import { resolve } from 'node:path';
 
 // ============================================================================
@@ -79,23 +77,6 @@ interface CursorAPI extends VSCodeAPI {
   };
 }
 
-/** Tool call representation */
-interface ToolCall {
-  name: string;
-  input: Record<string, unknown>;
-  output?: unknown;
-  success: boolean;
-  error?: string;
-}
-
-/** Scope card result */
-type ScopeCardResult =
-  | { kind: 'AUTHORIZED'; card: any }
-  | { kind: 'NO_SCOPE_APPLICABLE' }
-  | { kind: 'VERIFICATION_FAILED'; reason: string };
-
-const WRITE_ACTIONS = new Set(['edit', 'write', 'patch', 'multiedit', 'apply_patch']);
-
 // ============================================================================
 // CursorAdapter Implementation
 // ============================================================================
@@ -111,7 +92,7 @@ export class CursorAdapter implements HostAdapter {
   private terminalCache = new Map<string, VSCodeTerminal>();
 
   /** Initialize with VS Code extension context */
-  async initialize(config: InitConfig): Promise<void> {
+  async initialize(_config: InitConfig): Promise<void> {
     this.initialized = true;
   }
 
@@ -153,7 +134,7 @@ export class CursorAdapter implements HostAdapter {
     return session;
   }
 
-  async promptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult> {
+  async promptSession(sessionId: string, prompt: string, _options?: PromptOptions): Promise<SessionResult> {
     if (!this.vscode) throw new Error('CursorAdapter not initialized with VS Code API');
 
     try {
@@ -207,7 +188,7 @@ export class CursorAdapter implements HostAdapter {
     ];
   }
 
-  async checkScope(filePath: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
+  async checkScope(filePath: string, _operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
     if (!this.vscode) return { allowed: false, reason: 'VS Code API not initialized' };
 
     try {
@@ -257,6 +238,8 @@ export class CursorAdapter implements HostAdapter {
         model: config.model?.id || this.modelConfig.id,
       });
 
+      this.sessionCache.set(session.id, { id: session.id, title: config.name, parentId: config.parentSessionId });
+
       if (config.prompt) {
         await this.vscode.chat.sendMessage(session.id, config.prompt);
       }
@@ -278,6 +261,7 @@ export class CursorAdapter implements HostAdapter {
     }
 
     this.terminalCache.set(subagentId, terminal);
+    this.sessionCache.set(subagentId, { id: subagentId, title: config.name, parentId: config.parentSessionId });
 
     return {
       sessionId: subagentId,
@@ -333,7 +317,7 @@ export class CursorAdapter implements HostAdapter {
     const workspaceFolder = this.vscode.workspace.workspaceFolders?.[0];
     if (!workspaceFolder) throw new Error('No workspace folder');
 
-    const fullPath = filePath.startsWith('/') ? filePath : `${workspaceFolder.uri.fsPath}/${filePath}`;
+    const fullPath = await this.resolveSafePath(filePath, workspaceFolder.uri.fsPath);
     const data = await this.vscode.workspace.fs.readFile({ fsPath: fullPath });
     return new TextDecoder().decode(data);
   }
@@ -344,33 +328,92 @@ export class CursorAdapter implements HostAdapter {
     const workspaceFolder = this.vscode.workspace.workspaceFolders?.[0];
     if (!workspaceFolder) throw new Error('No workspace folder');
 
-    const fullPath = filePath.startsWith('/') ? filePath : `${workspaceFolder.uri.fsPath}/${filePath}`;
+    const fullPath = await this.resolveSafePath(filePath, workspaceFolder.uri.fsPath);
     const data = new TextEncoder().encode(content);
     await this.vscode.workspace.fs.writeFile({ fsPath: fullPath }, data);
   }
 
-  async execCommand(cmd: string, args: string[]): Promise<ExecResult> {
-    if (!this.vscode) throw new Error('CursorAdapter not initialized');
+  private async resolveSafePath(input: string, root: string): Promise<string> {
+    const pathMod = await import('node:path');
+    const fs = await import('node:fs/promises');
+    if (typeof input !== 'string' || input.length === 0) {
+      throw new Error('Invalid path: path must be a non-empty string');
+    }
+    if (input.includes('\0')) {
+      throw new Error('Invalid path: NUL byte detected');
+    }
+    const resolvedRoot = pathMod.resolve(root);
+    const candidate = pathMod.isAbsolute(input)
+      ? pathMod.resolve(input)
+      : pathMod.resolve(resolvedRoot, input);
+    const relative = pathMod.relative(resolvedRoot, candidate);
+    if (relative === '..' || relative.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relative)) {
+      throw new Error('Path traversal detected: path resolves outside project root');
+    }
+    let rootReal = resolvedRoot;
+    try { rootReal = await fs.realpath(resolvedRoot); } catch { /* keep lexical root */ }
+    try {
+      const real = await fs.realpath(candidate);
+      const relReal = pathMod.relative(rootReal, real);
+      if (relReal === '..' || relReal.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relReal)) {
+        throw new Error('Path traversal detected: symlink escapes project root');
+      }
+    } catch {
+      const parent = pathMod.dirname(candidate);
+      try {
+        const parentReal = await fs.realpath(parent);
+        const relParent = pathMod.relative(rootReal, parentReal);
+        if (relParent === '..' || relParent.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relParent)) {
+          throw new Error('Path traversal detected: symlink escapes project root');
+        }
+      } catch {
+        // parent may not exist yet; lexical check already passed
+      }
+    }
+    return candidate;
+  }
 
-    const terminal = this.vscode.window.createTerminal({ name: `Exec: ${cmd}` });
-    const fullCmd = [cmd, ...args].join(' ');
+  async execCommand(cmd: string, args: string[]): Promise<ExecResult> {
+    const { spawn } = await import('node:child_process');
+    const { once } = await import('node:events');
+    const fs = await import('node:fs');
+    let cwd = this.vscode?.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!cwd || !fs.existsSync(cwd)) {
+      cwd = process.cwd();
+    }
 
     return new Promise((resolve) => {
+      const child = spawn(cmd, args, {
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: true,
+      });
+
       let stdout = '';
       let stderr = '';
 
-      terminal.sendText(fullCmd);
-      terminal.show();
+      child.stdout?.on('data', (data) => { stdout += data.toString(); });
+      child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      setTimeout(() => {
-        terminal.dispose();
+      once(child, 'close').then((res: any[]) => {
+        const exitCode = res[0] ?? 1;
         resolve({
-          exitCode: 0,
-          stdout: `Executed: ${fullCmd}`,
-          stderr: '',
+          exitCode,
+          stdout,
+          stderr,
           timedOut: false,
         });
-      }, 1000);
+      });
+
+      once(child, 'error').then((res: any[]) => {
+        const error = res[0];
+        resolve({
+          exitCode: 1,
+          stdout,
+          stderr: stderr + (error?.message ?? String(error)),
+          timedOut: false,
+        });
+      });
     });
   }
 

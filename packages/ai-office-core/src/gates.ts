@@ -18,7 +18,7 @@
 import path from "node:path"
 import { execFile } from "node:child_process"
 import fs from "node:fs/promises"
-import type { Card, GateOutcome, GatePhase, GatePhaseResult, GateResult } from "./types.js"
+import type { GateOutcome, GatePhase, GatePhaseResult, GateResult } from "./types.js"
 import { nowIso } from "./fsx.js"
 
 /** Configuración de un gate. */

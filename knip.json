@@ -1,10 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    ".": {
-      "entry": ["src/v2.ts"],
-      "project": ["src/**/*.ts"]
-    },
     "packages/ai-office-core": {
       "entry": ["src/index.ts", "src/cli.ts"],
       "project": ["src/**/*.ts"]
@@ -35,10 +31,6 @@
     },
     "packages/ai-office-host-gemini": {
       "entry": ["src/GeminiAdapter.ts"],
-      "project": ["src/**/*.ts"]
-    },
-    "packages/ai-office-mcp": {
-      "entry": ["src/index.ts"],
       "project": ["src/**/*.ts"]
     }
   },

@@ -16,7 +16,7 @@ describe('CursorAdapter', () => {
         withProgress: vi.fn().mockImplementation(async (_o: any, task: any) => task({ report: vi.fn() })),
       },
       workspace: {
-        workspaceFolders: [{ uri: { fsPath: '/workspace' }, name: 'ws', index: 0 }],
+        workspaceFolders: [{ uri: { fsPath: process.cwd() }, name: 'ws', index: 0 }],
         fs: {
           readFile: vi.fn().mockResolvedValue(new TextEncoder().encode('file content')),
           writeFile: vi.fn().mockResolvedValue(undefined),

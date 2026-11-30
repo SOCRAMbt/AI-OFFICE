@@ -1,6 +1,8 @@
 # ai-office-host-codex
 
-Codex adapter for AI-OFFICE (JSON-RPC over stdio).
+Codex adapter for AI-OFFICE. It runs bounded tasks with `codex exec --json`
+and parses the JSONL event stream; it does not depend on an unsupported
+JSON-RPC mode.
 
 ## Install
 ```bash
@@ -20,7 +22,8 @@ ai-office run "prompt"
 Implements all 14 `HostAdapter` methods.
 
 ## Troubleshooting
-- `Failed to start Codex` â†’ ensure codex CLI installed.
+- `codex exec` fails → ensure the Codex CLI is installed, authenticated, and
+  available on `PATH`.
 
 ## Links
 - [Migration guide](../../docs/migration-guide.md)

@@ -15,9 +15,9 @@
 > Un orquestador multi-agente donde **ninguna tarea se cierra hasta que build, tests y gates de seguridad pasen de verdad** — con evidencia guardada en disco.
 
 [![npm](https://img.shields.io/npm/v/ai-office-cli?color=cb3837&label=npm&style=for-the-badge&logo=npm&logoColor=white)](https://www.npmjs.com/package/ai-office-cli)
-[![CI](https://img.shields.io/github/actions/workflow/status/SOCRAMbt/AI-OFFICE/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/SOCRAMbt/AI-OFFICE/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/SOCRAMbt/ai-office/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/SOCRAMbt/ai-office/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/SOCRAMbt/AI-OFFICE?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/AI-OFFICE/stargazers)
+[![Stars](https://img.shields.io/github/stars/SOCRAMbt/ai-office?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/ai-office/stargazers)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 
 <br>
@@ -63,10 +63,10 @@ Se abre un dashboard en vivo en `localhost:7333`. **Ninguna tarea se pone verde 
 | Agente | Estado | Cómo se integra |
 |:---|:---:|:---|
 | **OpenCode** | ✅ Estable | Plugin nativo |
-| **Claude Code** | 🧪 Beta | Plugin + servidor MCP |
-| **Codex** | 🧪 Beta | Servidor MCP (`config.toml`) |
-| **Cursor** | 🧪 Beta | Servidor MCP (`.cursor/mcp.json`) |
-| **Gemini CLI** | 🧪 Beta | Extensión |
+| **Claude Code** | 🧪 Experimental | Esqueleto de plugin nativo |
+| **Codex** | 🧪 Experimental | Skill nativa + runner `codex exec --json` |
+| **Cursor** | 🧪 Experimental | Esqueleto de reglas nativas |
+| **Gemini CLI** | 🧪 Experimental | Esqueleto de comando nativo |
 | **Cualquier agente** | ✅ | Skill `proof-of-done` (solo instrucciones) |
 
 <details>
@@ -79,38 +79,36 @@ Reiniciá OpenCode y ejecutá `/office <tarea>`.
 </details>
 
 <details>
-<summary><b>Claude Code</b> — marketplace + MCP</summary>
+<summary><b>Claude Code</b> — esqueleto de plugin nativo</summary>
 
 ```bash
-claude plugin marketplace add SOCRAMbt/AI-OFFICE
-claude plugin install ai-office
+npx ai-office-cli install --platform claude-code
 ```
 Ejecutá `/office <tarea>` en cualquier sesión.
 </details>
 
 <details>
-<summary><b>Codex</b> — MCP en config.toml</summary>
+<summary><b>Codex</b> — skill nativa y runner CLI</summary>
 
 ```bash
-codex mcp add ai-office -- npx -y ai-office-mcp
+npx ai-office-cli install --platform codex
 ```
-Después pedí: *"usá ai-office para agregar validación de entrada…"*
+Después pedile a Codex que use la skill `oficina`, o ejecutá `ai-office run "agregar validación de entrada"`.
 </details>
 
 <details>
-<summary><b>Cursor</b> — MCP en .cursor/mcp.json</summary>
+<summary><b>Cursor</b> — regla nativa de proyecto</summary>
 
-Agregá a `.cursor/mcp.json`:
-```json
-{ "mcpServers": { "ai-office": { "command": "npx", "args": ["-y", "ai-office-mcp"] } } }
+```bash
+npx ai-office-cli install --platform cursor
 ```
 </details>
 
 <details>
-<summary><b>Gemini CLI</b> — instalación de extensión</summary>
+<summary><b>Gemini CLI</b> — esqueleto de comando nativo</summary>
 
 ```bash
-gemini extensions install https://github.com/SOCRAMbt/AI-OFFICE
+npx ai-office-cli install --platform gemini
 ```
 </details>
 
@@ -118,7 +116,7 @@ gemini extensions install https://github.com/SOCRAMbt/AI-OFFICE
 <summary><b>Solo la skill</b> — cualquier agente, sin dashboard</summary>
 
 ```bash
-npx skills add SOCRAMbt/AI-OFFICE --skill proof-of-done
+npx skills add SOCRAMbt/ai-office --skill proof-of-done
 ```
 Liviano: solo reglas, sin dashboard ni motor de gates.
 </details>
@@ -243,9 +241,9 @@ Sí. La skill `proof-of-done` es un conjunto de reglas que podés soltar en el c
 
 ## Contribuir
 
-Bugs e ideas → [issues](https://github.com/SOCRAMbt/AI-OFFICE/issues) · Setup de desarrollo → [DEVELOPING.md](DEVELOPING.md)
+Bugs e ideas → [issues](https://github.com/SOCRAMbt/ai-office/issues) · Setup de desarrollo → [DEVELOPING.md](DEVELOPING.md)
 
-Good first issues → [label](https://github.com/SOCRAMbt/AI-OFFICE/labels/good%20first%20issue)
+Good first issues → [label](https://github.com/SOCRAMbt/ai-office/labels/good%20first%20issue)
 
 ---
 

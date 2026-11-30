@@ -20,7 +20,7 @@ import {RosterStore} from './roster.js'
 import {migrateState} from './state.js'
 import {resolveProjectRoot} from './paths.js'
 import {logger, configureLogging} from './log.js'
-import {listFiles, readJson, readText, ensureDir, writeJsonAtomic} from './fsx.js'
+import {listFiles, readText, ensureDir, writeJsonAtomic} from './fsx.js'
 import {cardDir} from './paths.js'
 import {scanCatalog} from './catalog.js'
 import type { OfficeState, Roster } from "./types.js"
@@ -444,11 +444,25 @@ async function main(): Promise<number> {
       const target = path.resolve(arg("target") ?? path.join(homedir(), ".config", "opencode"))
       const packageRoot = path.resolve(fileURLToPath(import.meta.url), "..", "..")
 
+      // Los assets pueden vivir en packageRoot directamente (npm install global)
+      // o en packages/ai-office-cli/assets/ (monorepo dev).
+      const assetsRoot = (() => {
+        const direct = packageRoot
+        if (existsSync(path.join(direct, "skills", "oficina"))) return direct
+        // monorepo: subir hasta la raíz y buscar en ai-office-cli/assets
+        const monoAssets = path.resolve(packageRoot, "..", "ai-office-cli", "assets")
+        if (existsSync(path.join(monoAssets, "skills", "oficina"))) return monoAssets
+        // último intento: raíz del monorepo/skills
+        const monoRoot = path.resolve(packageRoot, "..", "..")
+        if (existsSync(path.join(monoRoot, "skills", "oficina"))) return monoRoot
+        return direct
+      })()
+
       const installed: string[] = []
       const skipped: string[] = []
 
       // Skill
-      const skillSrc = path.join(packageRoot, "skills", "oficina")
+      const skillSrc = path.join(assetsRoot, "skills", "oficina")
       const skillDst = path.join(target, "skills", "oficina")
       if (existsSync(skillSrc)) {
         await fs.cp(skillSrc, skillDst, { recursive: true, force: true })
@@ -458,7 +472,7 @@ async function main(): Promise<number> {
       }
 
       // Agentes
-      const agentsSrc = path.join(packageRoot, "agents")
+      const agentsSrc = path.join(assetsRoot, "agents")
       const agentsDst = path.join(target, "agents")
       if (existsSync(agentsSrc)) {
         await fs.mkdir(agentsDst, { recursive: true })
@@ -473,7 +487,7 @@ async function main(): Promise<number> {
 
       // Comando (office.md es el primario, oficina.md es el alias deprecado)
       for (const cmdName of ["office", "oficina"]) {
-        const cmdSrc = path.join(packageRoot, "commands", `${cmdName}.md`)
+        const cmdSrc = path.join(assetsRoot, "commands", `${cmdName}.md`)
         const cmdDst = path.join(target, "commands", `${cmdName}.md`)
         if (existsSync(cmdSrc)) {
           await fs.mkdir(path.dirname(cmdDst), { recursive: true })

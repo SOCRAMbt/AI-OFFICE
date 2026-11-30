@@ -32,7 +32,7 @@ import path from "node:path"
 import fs from "node:fs/promises"
 import type { Limits } from "./types.js"
 import { nowIso, readJson, writeJsonAtomic } from "./fsx.js"
-import { withLock, withWxLock, writeExclusive } from "./atomic.js"
+import { withLock, withWxLock } from "./atomic.js"
 import { safeId } from "./ids.js"
 
 export interface Lease {

@@ -1,10 +1,10 @@
 {
     "name": "ai-office-core",
-    "version":  "4.0.0",
+    "version":  "4.1.0",
     "description":  "AI-OFFICE Core Engine - Platform-agnostic agent orchestration",
     "type":  "module",
     "main":  "./dist/index.js",
-    "files":  ["dist", "README.md", "LICENSE"],
+    "files":  ["dist", "traits", "README.md", "LICENSE"],
     "types":  "./dist/index.d.ts",
     "exports":  {
                     ".":  {
@@ -53,7 +53,7 @@
                                        }
                 },
     "scripts":  {
-                    "build":  "tsc -p tsconfig.build.json",
+                    "build":  "rimraf dist && tsc -p tsconfig.build.json",
                     "dev":  "tsc -p tsconfig.build.json --watch",
                     "typecheck":  "tsc --noEmit",
                     "test":  "vitest run",

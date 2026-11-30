@@ -18,7 +18,6 @@
  *   La rotación es real: la próxima corrida lee la versión corta.
  */
 import path from "node:path"
-import fs from "node:fs/promises"
 import { withWxLock } from "./atomic.js"
 import { ensureDir, nowIso, readText, writeAtomic } from "./fsx.js"
 
@@ -44,14 +43,6 @@ export async function loadMemory(officeDir: string): Promise<string[]> {
   const text = await readText(memoryPath(officeDir))
   if (!text) return []
   return text.split("\n").filter((l) => l.trim().length > 0)
-}
-
-/** Recorta la memoria a las últimas MAX_LINES líneas. */
-async function rotate(officeDir: string): Promise<void> {
-  const lines = await loadMemory(officeDir)
-  if (lines.length <= MAX_LINES) return
-  const kept = lines.slice(lines.length - MAX_LINES)
-  await writeAtomic(memoryPath(officeDir), kept.join("\n") + "\n")
 }
 
 /** Agrega una entrada bajo lock propio. */

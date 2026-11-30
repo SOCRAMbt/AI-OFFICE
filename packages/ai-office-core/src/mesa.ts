@@ -21,7 +21,6 @@
  * libre, y a quién le puedo preguntar.
  */
 
-import type { BusMessage } from "./types.js"
 import type { Office } from "./office.js"
 import { CHANNELS } from "./bus.js"
 

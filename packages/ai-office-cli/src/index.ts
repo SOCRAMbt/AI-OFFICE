@@ -14,17 +14,15 @@ import {AdapterFactory, detectPlatform} from 'ai-office-core/host'
 import {OfficeFactory} from 'ai-office-core'
 import * as path from 'node:path';
 import {resolve} from 'node:path'
-import {existsSync} from 'node:fs'
 
 const program = new Command();
 
 program
   .name('ai-office')
   .description('AI-OFFICE: Multi-platform agent orchestration')
-  .version('0.1.0');
+  .version('4.1.0');
 
 let platformOverride: string | undefined;
-let configDir: string | undefined;
 
 // Global options
 program
@@ -34,7 +32,6 @@ program
   .hook('preAction', (thisCommand) => {
     const opts = thisCommand.opts();
     platformOverride = opts.platform;
-    configDir = opts.configDir;
   });
 
 // install command
@@ -78,6 +75,7 @@ program
     const spinner = ora(`Running on ${platform}...`).start();
 
     try {
+      await loadAdapter(platform);
       const adapter = await AdapterFactory.create(platform as any, {
         projectRoot: workingDir,
         platformConfig: getPlatformConfig(platform),
@@ -163,59 +161,43 @@ async function selectPlatform(): Promise<string> {
   return platform;
 }
 
+async function loadAdapter(platform: string): Promise<void> {
+  switch (platform) {
+    case 'opencode':
+      await import('ai-office-host-opencode');
+      break;
+    case 'cursor':
+      await import('ai-office-host-cursor');
+      break;
+    case 'codex':
+      await import('ai-office-host-codex');
+      break;
+    case 'claude-code':
+      await import('ai-office-host-claudecode');
+      break;
+    case 'gemini':
+      await import('ai-office-host-gemini');
+      break;
+    case 'grok':
+      await import('ai-office-host-grok');
+      break;
+    default:
+      throw new Error(`Unsupported platform adapter: ${platform}`);
+  }
+}
+
 async function installPlatform(platform: string, targetDir: string): Promise<{ skipped: string[] }> {
-  // For testing, targetDir is the actual install directory
-  // For real install, targetDir would be home and we'd expand ~ paths
-  const isTestInstall = !targetDir.startsWith('~') && !targetDir.startsWith('/home') && !targetDir.startsWith('C:\\Users');
-  
   const fs = await import('node:fs/promises');
+  const os = await import('node:os');
   const skipped: string[] = [];
 
-  if (platform === 'opencode' && isTestInstall) {
-    // Test mode: write OpenCode plugin structure directly to targetDir
-    await fs.mkdir(path.join(targetDir, 'skills', 'oficina'), { recursive: true });
-    await fs.mkdir(path.join(targetDir, 'commands'), { recursive: true });
-    await fs.mkdir(path.join(targetDir, 'plugins'), { recursive: true });
-    await fs.mkdir(path.join(targetDir, 'agents'), { recursive: true });
-    
-    // Write SKILL.md
-    await fs.writeFile(
-      path.join(targetDir, 'skills', 'oficina', 'SKILL.md'),
-      '# Oficina Skill\n\nOpenCode plugin for AI-OFFICE.'
-    );
-    
-    // Write command
-    await fs.writeFile(
-      path.join(targetDir, 'commands', 'oficina.md'),
-      '# Oficina Command\n\nRun AI-OFFICE from OpenCode.'
-    );
-    
-    // Write plugin
-    await fs.writeFile(
-      path.join(targetDir, 'plugins', 'oficina.js'),
-      '// AI-OFFICE OpenCode Plugin\nconsole.log("oficina plugin loaded");'
-    );
-    
-    // Write 6 agent files
-    const agents = ['oficina-director', 'oficina-architect', 'oficina-critic', 'oficina-guardian', 'oficina-integrator', 'oficina-verifier'];
-    for (const agent of agents) {
-      await fs.writeFile(
-        path.join(targetDir, 'agents', `${agent}.md`),
-        `# ${agent}\n\nAgent for AI-OFFICE.`
-      );
-    }
-    
-    return { skipped };
-  }
-
-  // Real install logic for production
   const configPaths: Record<string, string> = {
     opencode: '~/.config/opencode/plugins/oficina.js',
-    cursor: '~/.cursor/extensions/ai-office',
-    codex: '~/.codex/config.json',
-    'claude-code': '~/.claude-code/config.json',
-    grok: '~/.grok/config.json',
-    gemini: '~/.gemini/config.json',
+    cursor: '~/.cursor/rules/ai-office.mdc',
+    codex: '~/.codex/skills/oficina/SKILL.md',
+    'claude-code': '~/.claude/plugins/ai-office/plugin.json',
+    grok: '~/.grok/skills/oficina.md',
+    gemini: '~/.gemini/commands/office.toml',
   };
 
   const configPath = configPaths[platform];
@@ -223,16 +205,14 @@ async function installPlatform(platform: string, targetDir: string): Promise<{ s
     throw new Error(`Unknown platform: ${platform}`);
   }
 
-  // For real install, expand ~ paths
-  const fullPath = targetDir.startsWith('~') 
-    ? configPath.replace('~', process.env.HOME || process.env.USERPROFILE || '')
-    : path.join(targetDir, configPath);
-  
-  const dir = path.dirname(fullPath);
+  const homedir = os.homedir();
+  const fullPath = targetDir.startsWith('~')
+    ? configPath.replace('~', homedir)
+    : (targetDir === process.cwd() ? configPath.replace('~', homedir) : path.join(targetDir, configPath.replace('~/', '')));
 
+  const dir = path.dirname(fullPath);
   await fs.mkdir(dir, { recursive: true });
 
-  // Write config file based on platform
   switch (platform) {
     case 'opencode':
       await writeOpenCodeConfig(fullPath);
@@ -304,87 +284,97 @@ export default Plugin.define({
   await fs.writeFile(path, config.trim());
 }
 
-async function writeCursorConfig(path: string): Promise<void> {
+async function writeCursorConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
-  const config = {
+  const mdcContent = `---
+description: AI-OFFICE multi-agent orchestration rule for Cursor
+globs: *
+---
+# AI-OFFICE Multi-Agent Protocol
+
+When working on complex tasks:
+1. Initialize the office if not already done: run \`npx ai-office init "<objective>"\`
+2. Coordinate with subagents via the shared table (\`.oficina/\`) and bus messages.
+3. Verify test/lint gates pass before closing tasks: \`npx ai-office gate\`.
+`;
+  await fs.writeFile(filePath, mdcContent.trim());
+}
+
+async function writeCodexConfig(filePath: string): Promise<void> {
+  const fs = await import('node:fs/promises');
+  const skillContent = `---
+name: oficina
+description: AI-OFFICE multi-agent coordination protocol for Codex
+---
+# AI-OFFICE Codex Skill
+
+Coordinate multiple subagents around the shared table:
+- Check table status: \`npx ai-office status\`
+- View task mesa: \`npx ai-office mesa\`
+- Claim next card or assist peer: \`npx ai-office next\`
+- Run quality and security gates: \`npx ai-office gate\`
+`;
+  await fs.writeFile(filePath, skillContent.trim());
+}
+
+async function writeClaudeCodeConfig(filePath: string): Promise<void> {
+  const fs = await import('node:fs/promises');
+  const pluginDir = path.dirname(filePath);
+  const commandsDir = path.join(pluginDir, 'commands');
+  const hooksDir = path.join(pluginDir, 'hooks');
+
+  await fs.mkdir(commandsDir, { recursive: true });
+  await fs.mkdir(hooksDir, { recursive: true });
+
+  const pluginManifest = {
     name: 'ai-office',
-    version: '0.1.0',
-    main: './dist/extension.js',
-    activates: ['onStartup'],
-    contributes: {
-      commands: [
-        { command: 'ai-office.run', title: 'Run AI-OFFICE' },
-        { command: 'ai-office.install', title: 'Install AI-OFFICE' },
-      ],
-    },
+    version: '4.1.0',
+    description: 'AI-OFFICE native plugin for Claude Code multi-agent coordination',
+    commands: ['./commands/office.md'],
+    hooks: './hooks/hooks.json',
   };
-  await fs.writeFile(path, JSON.stringify(config, null, 2));
+  await fs.writeFile(filePath, JSON.stringify(pluginManifest, null, 2));
+
+  const officeCommand = `# /office Command
+Run multi-agent coordinated workflow:
+\`\`\`bash
+npx ai-office run "$@"
+\`\`\`
+`;
+  await fs.writeFile(path.join(commandsDir, 'office.md'), officeCommand);
+
+  const hooksConfig = {
+    PreToolUse: [
+      {
+        matcher: 'Edit|Write|Bash',
+        command: 'npx ai-office hook scope-check',
+      },
+    ],
+    SubagentStop: [
+      {
+        command: 'npx ai-office hook next',
+      },
+    ],
+  };
+  await fs.writeFile(path.join(hooksDir, 'hooks.json'), JSON.stringify(hooksConfig, null, 2));
 }
 
-async function writeCodexConfig(path: string): Promise<void> {
+async function writeGrokConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
-  const config = {
-    mcpServers: {
-      'ai-office': {
-        command: 'npx',
-        args: ['ai-office-host-codex'],
-        env: {
-          CODEX_SESSION_ID: '${env:CODEX_SESSION_ID}',
-        },
-      },
-    },
-  };
-  await fs.writeFile(path, JSON.stringify(config, null, 2));
+  const skill = `# AI-OFFICE Coordination for Grok
+Run \`npx ai-office run "<prompt>"\` or use \`.oficina/\` table state to coordinate multiple subagents.
+`;
+  await fs.writeFile(filePath, skill);
 }
 
-async function writeClaudeCodeConfig(path: string): Promise<void> {
+async function writeGeminiConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
-  const config = {
-    mcpServers: {
-      'ai-office': {
-        command: 'npx',
-        args: ['ai-office-host-claudecode'],
-        env: {
-          ANTHROPIC_API_KEY: '${env:ANTHROPIC_API_KEY}',
-        },
-      },
-    },
-  };
-  await fs.writeFile(path, JSON.stringify(config, null, 2));
-}
-
-async function writeGrokConfig(path: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const config = {
-    mcpServers: {
-      'ai-office': {
-        command: 'npx',
-        args: ['ai-office-host-grok'],
-        env: {
-          GROK_API_KEY: '${env:GROK_API_KEY}',
-          XAI_API_KEY: '${env:XAI_API_KEY}',
-        },
-      },
-    },
-  };
-  await fs.writeFile(path, JSON.stringify(config, null, 2));
-}
-
-async function writeGeminiConfig(path: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const config = {
-    mcpServers: {
-      'ai-office': {
-        command: 'npx',
-        args: ['ai-office-host-gemini'],
-        env: {
-          GOOGLE_API_KEY: '${env:GOOGLE_API_KEY}',
-          GEMINI_API_KEY: '${env:GEMINI_API_KEY}',
-        },
-      },
-    },
-  };
-  await fs.writeFile(path, JSON.stringify(config, null, 2));
+  const tomlContent = `[command]
+name = "office"
+description = "Launch AI-OFFICE multi-agent workflow"
+exec = "npx ai-office run"
+`;
+  await fs.writeFile(filePath, tomlContent);
 }
 
 function getPlatformConfig(platform: string): Record<string, string> {

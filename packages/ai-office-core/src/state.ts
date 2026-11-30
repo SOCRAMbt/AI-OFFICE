@@ -109,7 +109,7 @@ export interface InvariantContext {
  * y "el modelo no puede romperlo".
  */
 export function assertInvariants(ctx: InvariantContext): void {
-  const { card, state, limits, gatesPassed, evidenceComplete } = ctx
+  const { card, limits, gatesPassed, evidenceComplete } = ctx
 
   if (card) {
     // Invariante duro: el revisor nunca es el owner.
@@ -179,7 +179,7 @@ export function assertInvariants(ctx: InvariantContext): void {
  * resultados se conservan. Lo que se completa son los campos nuevos con
  * valores por defecto seguros.
  */
-export function migrateState(raw: unknown, limits: Limits = DEFAULT_LIMITS): OfficeState | undefined {
+export function migrateState(raw: unknown, _limits: Limits = DEFAULT_LIMITS): OfficeState | undefined {
   if (!raw || typeof raw !== "object") return undefined
   const input = raw as Record<string, unknown>
 
@@ -256,7 +256,7 @@ export function migrateState(raw: unknown, limits: Limits = DEFAULT_LIMITS): Off
 }
 
 /** Crea una corrida nueva. */
-export function createRun(objective: string, runId: string, limits: Limits = DEFAULT_LIMITS): OfficeState {
+export function createRun(objective: string, runId: string, _limits: Limits = DEFAULT_LIMITS): OfficeState {
   const ts = nowIso()
   return {
     version: 2,

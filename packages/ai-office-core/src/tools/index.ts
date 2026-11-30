@@ -11,7 +11,7 @@
  */
 
 import {z} from 'zod'
-import type { Card, CardType, MessageKind, MessagePriority } from "../types.js"
+import type { Card, MessageKind, MessagePriority } from "../types.js"
 import {CHANNELS} from '../bus.js'
 import {Office, renderFicha} from '../office.js'
 import {renderBriefing} from '../briefing.js'

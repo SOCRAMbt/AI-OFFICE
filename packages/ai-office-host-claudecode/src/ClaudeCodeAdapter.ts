@@ -19,9 +19,7 @@ import type {
   ModelConfig,
   InitConfig,
   ExecResult,
-  TokenUsage,
 } from 'ai-office-core/host';
-import { z } from 'zod';
 import { Anthropic } from '@anthropic-ai/sdk';
 
 // ============================================================================
@@ -70,7 +68,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     provider: 'anthropic',
   };
   private initialized = false;
-  private session: ClaudeCodeSessionState | null = null;
+  private sessions = new Map<string, ClaudeCodeSessionState>();
   private cwd: string = process.cwd();
 
   /** Initialize with Anthropic API key */
@@ -100,13 +98,14 @@ export class ClaudeCodeAdapter implements HostAdapter {
     const sessionId = `claude-code-session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const model = config.model || this.modelConfig;
 
-    this.session = {
+    const sessionState: ClaudeCodeSessionState = {
       messages: [],
       sessionId,
       cwd: config.cwd || this.cwd,
       model,
       tools: new Map(),
     };
+    this.sessions.set(sessionId, sessionState);
 
     return {
       id: sessionId,
@@ -121,12 +120,13 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   async promptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult> {
     if (!this.client) throw new Error('ClaudeCodeAdapter not initialized with Anthropic client');
-    if (!this.session || this.session.sessionId !== sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
       throw new Error(`Session ${sessionId} not found`);
     }
 
     try {
-      this.session.messages.push({ role: 'user', content: prompt });
+      session.messages.push({ role: 'user', content: prompt });
 
       const tools = this.getAvailableTools().map(t => ({
         name: t.name,
@@ -142,7 +142,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
         max_tokens: options?.maxTokens || 4096,
         temperature: options?.temperature ?? 0.7,
         system: options?.systemPrompt,
-        messages: this.session.messages,
+        messages: session.messages,
         tools: tools.length > 0 ? tools : undefined,
       });
 
@@ -161,7 +161,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
         }
       }
 
-      this.session.messages.push({ role: 'assistant', content: responseText });
+      session.messages.push({ role: 'assistant', content: responseText });
 
       return {
         text: responseText,
@@ -199,7 +199,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     ];
   }
 
-  async checkScope(path: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
+  async checkScope(path: string, _operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
     // Check for sensitive files
     const sensitivePatterns = [
       /\.env$/,
@@ -241,7 +241,8 @@ export class ClaudeCodeAdapter implements HostAdapter {
       subagentSession.messages.push({ role: 'user', content: config.prompt });
     }
 
-    // Store subagent session (in a real implementation, this would be persisted)
+    this.sessions.set(subagentId, subagentSession);
+
     return {
       sessionId: subagentId,
       name: config.name,
@@ -251,9 +252,12 @@ export class ClaudeCodeAdapter implements HostAdapter {
   }
 
   async getSubagentResult(subagentId: string): Promise<SubagentResult> {
+    const sub = this.sessions.get(subagentId);
+    const lastMsg = sub?.messages.filter(m => m.role === 'assistant').pop();
+    const resultText = typeof lastMsg?.content === 'string' ? lastMsg.content : '';
     return {
       sessionId: subagentId,
-      result: '',
+      result: resultText,
       success: true,
       completedAt: new Date().toISOString(),
       usage: { input: 0, output: 0, total: 0 },
@@ -278,7 +282,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   async shutdown(): Promise<void> {
     this.client = null;
-    this.session = null;
+    this.sessions.clear();
     this.initialized = false;
   }
 
@@ -286,16 +290,56 @@ export class ClaudeCodeAdapter implements HostAdapter {
   // Utilities
   // ---------------------------------------------------------------------------
 
-  async readFile(path: string): Promise<string> {
+  async readFile(filePath: string): Promise<string> {
     const fs = await import('node:fs/promises');
-    const fullPath = path.startsWith('/') ? path : `${this.cwd}/${path}`;
+    const fullPath = await this.resolveSafePath(filePath);
     return fs.readFile(fullPath, 'utf-8');
   }
 
-  async writeFile(path: string, content: string): Promise<void> {
+  async writeFile(filePath: string, content: string): Promise<void> {
     const fs = await import('node:fs/promises');
-    const fullPath = path.startsWith('/') ? path : `${this.cwd}/${path}`;
+    const fullPath = await this.resolveSafePath(filePath);
     await fs.writeFile(fullPath, content, 'utf-8');
+  }
+
+  private async resolveSafePath(input: string): Promise<string> {
+    const pathMod = await import('node:path');
+    const fs = await import('node:fs/promises');
+    if (typeof input !== 'string' || input.length === 0) {
+      throw new Error('Invalid path: path must be a non-empty string');
+    }
+    if (input.includes('\0')) {
+      throw new Error('Invalid path: NUL byte detected');
+    }
+    const root = pathMod.resolve(this.cwd);
+    const candidate = pathMod.isAbsolute(input)
+      ? pathMod.resolve(input)
+      : pathMod.resolve(root, input);
+    const relative = pathMod.relative(root, candidate);
+    if (relative === '..' || relative.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relative)) {
+      throw new Error('Path traversal detected: path resolves outside project root');
+    }
+    let rootReal = root;
+    try { rootReal = await fs.realpath(root); } catch { /* keep lexical root */ }
+    try {
+      const real = await fs.realpath(candidate);
+      const relReal = pathMod.relative(rootReal, real);
+      if (relReal === '..' || relReal.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relReal)) {
+        throw new Error('Path traversal detected: symlink escapes project root');
+      }
+    } catch {
+      const parent = pathMod.dirname(candidate);
+      try {
+        const parentReal = await fs.realpath(parent);
+        const relParent = pathMod.relative(rootReal, parentReal);
+        if (relParent === '..' || relParent.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relParent)) {
+          throw new Error('Path traversal detected: symlink escapes project root');
+        }
+      } catch {
+        // parent may not exist yet; lexical check already passed
+      }
+    }
+    return candidate;
   }
 
   async execCommand(cmd: string, args: string[]): Promise<ExecResult> {

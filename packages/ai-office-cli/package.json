@@ -1,6 +1,6 @@
 {
     "name": "ai-office-cli",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "description": "AI-OFFICE Unified CLI",
     "type": "module",
     "main": "./dist/index.js",
@@ -27,7 +27,13 @@
         "test:watch": "vitest"
     },
     "dependencies": {
-        "ai-office-core": "^4.0.0",
+        "ai-office-core": "^4.1.0",
+        "ai-office-host-claudecode": "^4.1.0",
+        "ai-office-host-codex": "^4.1.0",
+        "ai-office-host-cursor": "^4.1.0",
+        "ai-office-host-gemini": "^4.1.0",
+        "ai-office-host-grok": "^4.1.0",
+        "ai-office-host-opencode": "^4.1.0",
         "chalk": "^5.3.0",
         "commander": "^12.1.0",
         "inquirer": "^9.3.8",

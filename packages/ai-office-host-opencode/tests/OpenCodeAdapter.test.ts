@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import path from 'node:path'
+import os from 'node:os'
 import { OpenCodeAdapter } from '../src/OpenCodeAdapter.js'
 
 describe('OpenCodeAdapter', () => {
@@ -64,7 +65,9 @@ describe('OpenCodeAdapter', () => {
 
   it('should check scope (always allowed in this implementation)', async () => {
     const result = await adapter.checkScope('/test/file.ts', 'write')
-    expect(result).toEqual({ allowed: true })
+    expect(result.allowed).toBe(true)
+    expect(result.kind).toBeUndefined()
+    expect(result.reason).toBeDefined()
   })
 
   it('should spawn a subagent', async () => {
@@ -107,7 +110,9 @@ describe('OpenCodeAdapter', () => {
 
   it('should read and write files', async () => {
     const fs = await import('node:fs/promises')
-    const tmpDir = await fs.mkdtemp('test-adapter-')
+    // Create a temp directory and re-initialize adapter with it as projectRoot
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'test-adapter-'))
+    await adapter.initialize({ projectRoot: tmpDir })
     const testFile = path.join(tmpDir, 'file.txt')
     const content = 'test content'
     await adapter.writeFile(testFile, content)
@@ -117,7 +122,7 @@ describe('OpenCodeAdapter', () => {
   })
 
   it('should execute commands', async () => {
-    const result = await adapter.execCommand('echo', ['hello'])
+    const result = await adapter.execCommand('node', ['-e', 'process.stdout.write("hello")'])
     expect(result).toBeDefined()
     expect(typeof result.exitCode).toBe('number')
     expect(typeof result.stdout).toBe('string')

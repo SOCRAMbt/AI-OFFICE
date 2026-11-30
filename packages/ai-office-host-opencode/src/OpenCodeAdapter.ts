@@ -23,7 +23,6 @@ import type {
   ModelConfig,
   InitConfig,
   ExecResult,
-  TokenUsage,
 } from 'ai-office-core/host';
 import {
   Tripwire,
@@ -38,7 +37,6 @@ import {
   logger,
   childModelFrom,
   buildTools,
-  type OficinaTool,
   startDashboard,
   openBrowser,
 } from 'ai-office-core';
@@ -101,23 +99,7 @@ interface V2Options {
   dashboard?: { enabled?: boolean; port?: number };
 }
 
-/** Tool call representation */
-interface ToolCall {
-  name: string;
-  input: Record<string, unknown>;
-  output?: unknown;
-  success: boolean;
-  error?: string;
-}
-
-/** Scope card result */
-type ScopeCardResult =
-  | { kind: 'AUTHORIZED'; card: any }
-  | { kind: 'NO_SCOPE_APPLICABLE' }
-  | { kind: 'VERIFICATION_FAILED'; reason: string };
-
 const log = logger('oficina:opencode-adapter');
-const WRITE_ACTIONS = new Set(['edit', 'write', 'patch', 'multiedit', 'apply_patch']);
 
 function toJsonSchema(schema: unknown): Record<string, unknown> {
   if (!schema) return { type: 'object', additionalProperties: true };
@@ -134,6 +116,8 @@ function toJsonSchema(schema: unknown): Record<string, unknown> {
     return { type: 'object', additionalProperties: true };
   }
 }
+
+const WRITE_ACTIONS = new Set(['edit', 'write', 'patch', 'multiedit', 'apply_patch']);
 
 // ============================================================================
 // OpenCodeAdapter Implementation
@@ -323,8 +307,22 @@ export class OpenCodeAdapter implements HostAdapter {
     });
   }
 
-  async checkScope(path: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
-    return { allowed: true };
+  async checkScope(path: string, _operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
+    // Delegate to the core sandbox scope guard instead of being a no-op.
+    const policy = { mayTouch: ['**'], forbidden: [] as string[] };
+    const verdict = await checkScope(this.cwd, path, policy);
+    const kindMap: Record<string, ScopeResult['kind']> = {
+      sensitive: 'sensitive_file',
+      forbidden: 'forbidden',
+      'out-of-scope': 'outside_scope',
+      'outside-project': 'outside_scope',
+      'symlink-escape': 'outside_scope',
+    };
+    return {
+      allowed: verdict.allowed,
+      reason: verdict.reason,
+      kind: verdict.allowed ? undefined : (kindMap[verdict.kind] ?? 'outside_scope'),
+    };
   }
 
   /** Internal: check scope using v2.ts logic */
@@ -384,10 +382,20 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   async getSubagentResult(subagentId: string): Promise<SubagentResult> {
+    let result = '';
+    let success = true;
+    if (this.ctx?.session?.get) {
+      try {
+        const sess = await this.ctx.session.get({ sessionID: subagentId });
+        result = (sess as any)?.title || 'Completed';
+      } catch {
+        success = false;
+      }
+    }
     return {
       sessionId: subagentId,
-      result: '',
-      success: true,
+      result,
+      success,
       completedAt: new Date().toISOString(),
       usage: { input: 0, output: 0, total: 0 },
     };
@@ -424,14 +432,56 @@ export class OpenCodeAdapter implements HostAdapter {
   // Utilities
   // ---------------------------------------------------------------------------
 
-  async readFile(path: string): Promise<string> {
+  async readFile(filePath: string): Promise<string> {
     const fs = await import('node:fs/promises');
-    return fs.readFile(path, 'utf-8');
+    const fullPath = await this.resolveSafePath(filePath);
+    return fs.readFile(fullPath, 'utf-8');
   }
 
-  async writeFile(path: string, content: string): Promise<void> {
+  async writeFile(filePath: string, content: string): Promise<void> {
     const fs = await import('node:fs/promises');
-    await fs.writeFile(path, content, 'utf-8');
+    const fullPath = await this.resolveSafePath(filePath);
+    await fs.writeFile(fullPath, content, 'utf-8');
+  }
+
+  private async resolveSafePath(input: string): Promise<string> {
+    const pathMod = await import('node:path');
+    const fs = await import('node:fs/promises');
+    if (typeof input !== 'string' || input.length === 0) {
+      throw new Error('Invalid path: path must be a non-empty string');
+    }
+    if (input.includes('\0')) {
+      throw new Error('Invalid path: NUL byte detected');
+    }
+    const root = pathMod.resolve(this.cwd);
+    const candidate = pathMod.isAbsolute(input)
+      ? pathMod.resolve(input)
+      : pathMod.resolve(root, input);
+    const relative = pathMod.relative(root, candidate);
+    if (relative === '..' || relative.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relative)) {
+      throw new Error('Path traversal detected: path resolves outside project root');
+    }
+    let rootReal = root;
+    try { rootReal = await fs.realpath(root); } catch { /* keep lexical root */ }
+    try {
+      const real = await fs.realpath(candidate);
+      const relReal = pathMod.relative(rootReal, real);
+      if (relReal === '..' || relReal.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relReal)) {
+        throw new Error('Path traversal detected: symlink escapes project root');
+      }
+    } catch {
+      const parent = pathMod.dirname(candidate);
+      try {
+        const parentReal = await fs.realpath(parent);
+        const relParent = pathMod.relative(rootReal, parentReal);
+        if (relParent === '..' || relParent.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relParent)) {
+          throw new Error('Path traversal detected: symlink escapes project root');
+        }
+      } catch {
+        // parent may not exist yet; lexical check already passed
+      }
+    }
+    return candidate;
   }
 
   async execCommand(cmd: string, args: string[]): Promise<ExecResult> {

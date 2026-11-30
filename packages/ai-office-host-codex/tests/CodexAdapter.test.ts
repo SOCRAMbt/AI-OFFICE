@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { spawn } from 'node:child_process'
 
 vi.mock('node:child_process', () => {
   const proc: any = {
     stdin: { write: vi.fn(), end: vi.fn() },
-    stdout: { on: vi.fn() },
+    stdout: { on: vi.fn((event: string, cb: any) => {
+      if (event === 'data') setTimeout(() => cb(Buffer.from('{"item":{"text":"completed","usage":{"input_tokens":2,"output_tokens":3}}}\n')), 0)
+    }) },
     stderr: { on: vi.fn() },
-    on: vi.fn((event: string, cb: any) => { if (event === 'spawn') setTimeout(cb, 0) }),
+    on: vi.fn((event: string, cb: any) => { if (event === 'close') setTimeout(() => cb(0), 1); return proc }),
+    once: vi.fn((event: string, cb: any) => { if (event === 'close') setTimeout(() => cb(0), 1); return proc }),
     kill: vi.fn(),
     pid: 1234,
   }
@@ -28,7 +32,15 @@ describe('CodexAdapter', () => {
   })
 
   it('prompts a session', async () => {
-    expect(typeof adapter.promptSession).toBe('function')
+    const session = await adapter.createSession({ title: 'S' })
+    const result = await adapter.promptSession(session.id, 'Implement the card')
+    expect(result.status).toBe('active')
+    expect(result.text).toBe('completed')
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'codex',
+      expect.arrayContaining(['exec', '--json', '--sandbox', 'workspace-write', 'Implement the card']),
+      expect.objectContaining({ cwd: '/workspace', shell: false }),
+    )
   })
 
   it('returns available tools', () => {
@@ -44,7 +56,10 @@ describe('CodexAdapter', () => {
   })
 
   it('spawns a subagent', async () => {
-    expect(typeof adapter.spawnSubagent).toBe('function')
+    const subagent = await adapter.spawnSubagent({ name: 'agent', description: 'd', systemPrompt: 'sp', prompt: '', parentSessionId: 'p-1' })
+    const result = await adapter.promptSession(subagent.sessionId, 'Continue with the next card')
+    expect(result.status).toBe('active')
+    expect((await adapter.getSubagentResult(subagent.sessionId)).result).toBe('completed')
   })
 
   it('gets subagent result', async () => {

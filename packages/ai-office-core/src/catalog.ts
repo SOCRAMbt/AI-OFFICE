@@ -23,7 +23,6 @@
  */
 
 import path from "node:path"
-import fs from "node:fs/promises"
 import type { CatalogAgent, CatalogMatch } from "./types.js"
 import {listDirs, listFiles, readText} from './fsx.js'
 

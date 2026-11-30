@@ -7,11 +7,9 @@
  */
 
 import path from "node:path"
-import fs from "node:fs/promises"
 import type {
   AgentState,
   Card,
-  CardState,
   CardType,
   CatalogAgent,
   CatalogMatch,
@@ -35,7 +33,7 @@ import {
   renderBriefing,
   type Briefing,
 } from "./briefing.js"
-import { routeCard, routeHelp, ownerStreak, type RouteResult } from "./router.js"
+import { routeCard, routeHelp, ownerStreak } from "./router.js"
 import { decideRetry, recordRejection, recordApproval } from "./retry.js"
 import { recordGateOutcome, recordFailureFingerprint, recordClose } from "./memory.js"
 import { shouldUseLite, normalizeModeArg } from "./triage.js"
@@ -47,7 +45,7 @@ import type { EvidenceStore } from "./stores.js";
 import { createStores } from "./stores.js"
 import { logger } from "./log.js"
 import { withLock } from "./atomic.js"
-import type { HostAdapter, SubagentConfig, ModelConfig } from "./host/HostAdapter.js"
+import type { HostAdapter, SubagentConfig } from "./host/HostAdapter.js"
 
 const log = logger("oficina")
 
@@ -1456,6 +1454,12 @@ export class Office {
 
       if (isRunComplete(freshState) && freshState.status === "running") {
         transitionRun(freshState, "delivered")
+      } else if (card.owner && freshState.status === "running") {
+        // Rescate automático: si la corrida sigue activa, el agente pasa a ayudar o a otra card
+        const previousOwner = card.owner
+        setTimeout(() => {
+          void this.autoCoordinateAgent(freshState, previousOwner).catch(() => {})
+        }, 100)
       }
 
       await this.saveState(freshState)
@@ -1526,6 +1530,53 @@ export class Office {
   /** Limpia mensajes expirados del bus. */
   async cleanupBus(): Promise<number> {
     return this.bus.cleanupExpired()
+  }
+
+  /**
+   * Rescate y reasignación automática de subagentes:
+   * Cuando un subagente termina su card o queda libre, no se destruye ni desaparece.
+   * La oficina evalúa la mesa y el bus, y si hay trabajo pendiente o un par pidiendo ayuda,
+   * lo reasigna inmediatamente.
+   */
+  async autoCoordinateAgent(state: OfficeState, agentId: string): Promise<{ action: string; target?: string } | null> {
+    if (!this.host) return null
+    const roster = await this.loadRoster(state.runId)
+    const agent = roster.agents[agentId]
+    if (!agent || agent.state === "retired") return null
+
+    // Buscar la sesión activa del agente
+    const sessionEntry = Object.entries(state.sessions).find(([_, s]) => s.agentId === agentId)
+    const sessionId = sessionEntry?.[0]
+    if (!sessionId) return null
+
+    // 1. Revisar si hay pedidos de ayuda pendientes en el bus
+    try {
+      const messages = await this.bus.receive(agentId, [CHANNELS.peer, CHANNELS.command])
+      const helpMsg = messages.find(m => m.kind === "HELP_REQUEST")
+      if (helpMsg) {
+        const prompt = `[AI-OFFICE MESA] Tu compañero ${helpMsg.from} necesita ayuda en su card:\n"${JSON.stringify(helpMsg.body)}"\nAcudí a colaborar respondiendo con oficina_bus o asistiendo en el archivo necesario.`
+        await this.host.promptSession(sessionId, prompt)
+        return { action: "HELP_RESPOND", target: helpMsg.id }
+      }
+    } catch {
+      // bus check best-effort
+    }
+
+    // 2. Revisar si hay cards pendientes en todo o rework
+    const pendingCards = Object.values(state.cards).filter(c => c.state === "todo" || c.state === "rework")
+    if (pendingCards.length > 0) {
+      const nextCard = pendingCards.find(c => !c.owner) || pendingCards[0]
+      if (nextCard) {
+        const claimResult = await this.claimCard(state, agentId, nextCard.id, sessionId)
+        if (claimResult.ok) {
+          const prompt = `[AI-OFFICE MESA] Has terminado tu tarea anterior. Pasás directamente a tomar la card ${nextCard.id}: "${nextCard.title}".\nDescripción: ${nextCard.title}\nAlcance permitido: ${JSON.stringify(nextCard.scope.mayTouch)}`
+          await this.host.promptSession(sessionId, prompt)
+          return { action: "CLAIM_CARD", target: nextCard.id }
+        }
+      }
+    }
+
+    return null
   }
 }
 

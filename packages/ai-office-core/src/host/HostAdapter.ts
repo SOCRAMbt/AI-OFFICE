@@ -5,8 +5,7 @@
  * The core engine depends ONLY on this interface - zero platform SDKs in core.
  */
 
-import type { PlatformType, PlatformCapabilities } from './PlatformType.js';
-import { getPlatformCapabilities } from './PlatformType.js';
+// Types imported via re-export in index.ts
 
 // ============================================================================
 // Configuration Types

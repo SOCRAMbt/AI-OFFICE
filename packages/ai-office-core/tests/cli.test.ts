@@ -8,7 +8,7 @@ import { promisify } from "node:util"
 
 const run = promisify(execFile)
 const repoRoot = path.resolve(fileURLToPath(import.meta.url), "..", "..", "..", "..")
-const cliEntry = path.join(repoRoot, "packages", "ai-office-cli", "dist", "index.js")
+const cliEntry = path.join(repoRoot, "packages", "ai-office-core", "dist", "cli.js")
 
 let tmp: string
 
@@ -205,9 +205,9 @@ describe("CLI", () => {
   it("un comando desconocido muestra el help", async () => {
     const { stdout, stderr, code } = await cli(["comando-inexistente"])
     expect(code).toBe(1)
-    // Commander outputs help and error to stderr by default
-    expect(stderr.toLowerCase()).toContain("unknown command")
-    // Help text goes to stderr in Commander
-    expect(stderr).toContain("AI-OFFICE")
+    // The core CLI outputs in Spanish
+    expect(stderr.toLowerCase()).toContain("comando desconocido")
+    // Help text goes to stdout in the core CLI's usage()
+    expect(stdout).toContain("AI-OFFICE")
   })
 })

@@ -101,18 +101,29 @@ export interface ComputeFactsOptions {
 async function readPluginApiVersion(projectRoot: string): Promise<{ version: string; range: string }> {
   const fallback = { version: "desconocida", range: "desconocida" }
   try {
-    const pkgPath = path.join(projectRoot, "package.json")
-    const raw = await fs.readFile(pkgPath, "utf8")
-    const pkg = JSON.parse(raw) as {
-      dependencies?: Record<string, string>
-      peerDependencies?: Record<string, string>
+    const candidates = [
+      path.join(projectRoot, "packages", "ai-office-host-opencode", "package.json"),
+      path.join(projectRoot, "package.json"),
+    ]
+    for (const pkgPath of candidates) {
+      try {
+        const raw = await fs.readFile(pkgPath, "utf8")
+        const pkg = JSON.parse(raw) as {
+          dependencies?: Record<string, string>
+          peerDependencies?: Record<string, string>
+        }
+        const range =
+          pkg.dependencies?.["@opencode/plugin"] ??
+          pkg.peerDependencies?.["@opencode-ai/plugin"] ??
+          pkg.dependencies?.["@opencode-ai/plugin"]
+        if (range) {
+          return { version: range.replace(/^[\^~>=<\s]*/, ""), range }
+        }
+      } catch {
+        // continue
+      }
     }
-    const range =
-      pkg.dependencies?.["@opencode/plugin"] ??
-      pkg.peerDependencies?.["@opencode-ai/plugin"] ??
-      pkg.dependencies?.["@opencode-ai/plugin"]
-    if (!range) return fallback
-    return { version: range.replace(/^[\^~>=<\s]*/, ""), range }
+    return fallback
   } catch {
     return fallback
   }
@@ -126,7 +137,7 @@ async function readPluginApiVersion(projectRoot: string): Promise<{ version: str
 export async function computeFacts(options: ComputeFactsOptions): Promise<ProjectFacts> {
   const { projectRoot } = options
 
-  let packageName = "oficina-opencode"
+  let packageName = "ai-office"
   let version = "0.0.0"
   let nodeVersion = "22"
   try {

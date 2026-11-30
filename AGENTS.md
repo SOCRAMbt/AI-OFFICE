@@ -18,7 +18,7 @@ AI-OFFICE: Multi-platform agent orchestration with Host Adapter Pattern.
 
 ### Host Adapter Pattern
 
-The core engine (`ai-office-core`) has **ZERO platform dependencies**. All platform integration goes through the `HostAdapter` interface (12 methods).
+The core engine (`ai-office-core`) has **ZERO platform dependencies**. All platform integration goes through the `HostAdapter` interface (13 methods).
 
 ```
 ┌─────────────────────────────────────────────────────────────┐

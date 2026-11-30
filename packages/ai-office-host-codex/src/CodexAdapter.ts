@@ -1,414 +1,108 @@
 /**
- * CodexAdapter - HostAdapter implementation for Codex
+ * CodexAdapter - HostAdapter implementation for the Codex CLI.
  *
- * Implements the universal HostAdapter interface using Codex's
- * JSON-RPC over stdio protocol (child_process spawn).
+ * `codex exec --json` is a bounded, JSONL-producing workflow. It is not a
+ * JSON-RPC server, so each prompt is an exec invocation while the adapter
+ * retains the logical AI-OFFICE session and latest result.
  */
-
-import type {
-  HostAdapter,
-  SessionConfig,
-  Session,
-  SessionResult,
-  PromptOptions,
-  Tool,
-  ScopeResult,
-  SubagentConfig,
-  Subagent,
-  SubagentResult,
-  ModelConfig,
-  InitConfig,
-  ExecResult,
-  TokenUsage,
-} from 'ai-office-core/host';
-import {z} from 'zod'
+import type { HostAdapter, SessionConfig, Session, SessionResult, PromptOptions, Tool, ScopeResult, SubagentConfig, Subagent, SubagentResult, ModelConfig, InitConfig, ExecResult } from 'ai-office-core/host';
 import type { ChildProcess } from 'node:child_process';
-import {spawn} from 'node:child_process'
-import {once} from 'node:events'
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
-// ============================================================================
-// Type Definitions for Codex JSON-RPC Protocol
-// ============================================================================
-
-/** Codex JSON-RPC message */
-interface CodexMessage {
-  jsonrpc: '2.0';
-  id?: number | string;
-  method?: string;
-  params?: any;
-  result?: any;
-  error?: { code: number; message: string; data?: any };
-}
-
-/** Codex session state */
-interface CodexSessionState {
-  process: ChildProcess;
-  pendingRequests: Map<number | string, { resolve: (value: any) => void; reject: (error: Error) => void }>;
-  requestId: number;
-  sessionId: string;
-  cwd: string;
-  model?: ModelConfig;
-}
-
-/** Tool call representation */
-interface ToolCall {
-  name: string;
-  input: Record<string, unknown>;
-  output?: unknown;
-  success: boolean;
-  error?: string;
-}
-
-const WRITE_ACTIONS = new Set(['edit', 'write', 'patch', 'multiedit', 'apply_patch']);
-
-// ============================================================================
-// CodexAdapter Implementation
-// ============================================================================
+type Usage = { input: number; output: number; total: number };
+type CodexSessionState = { sessionId: string; cwd: string; model?: ModelConfig; process: ChildProcess | null; lastResult: string; lastUsage: Usage };
+type CodexEvent = { item?: { text?: string; content?: string; message?: string; usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } }; message?: string; result?: string; response?: string; usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } };
 
 export class CodexAdapter implements HostAdapter {
-  private session: CodexSessionState | null = null;
-  private modelConfig: ModelConfig = {
-    id: 'gpt-4',
-    provider: 'openai',
-  };
+  private sessions = new Map<string, CodexSessionState>();
+  private modelConfig: ModelConfig = { id: 'gpt-5-codex', provider: 'openai' };
   private initialized = false;
-  private cwd: string = process.cwd();
+  private cwd = process.cwd();
 
-  /** Initialize Codex adapter */
-  async initialize(config: InitConfig): Promise<void> {
-    this.cwd = config.projectRoot;
-    this.initialized = true;
-  }
-
-  /** Start Codex process and establish JSON-RPC connection */
-  private async startCodexProcess(sessionId: string, model?: ModelConfig): Promise<CodexSessionState> {
-    return new Promise((resolve, reject) => {
-      const codexProcess = spawn('codex', ['--json-rpc'], {
-        cwd: this.cwd,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: {
-          ...process.env,
-          CODEX_SESSION_ID: sessionId,
-          OPENAI_API_KEY: process.env.OPENAI_API_KEY,
-        },
-      });
-
-      const state: CodexSessionState = {
-        process: codexProcess,
-        pendingRequests: new Map(),
-        requestId: 0,
-        sessionId,
-        cwd: this.cwd,
-        model,
-      };
-
-      let stdoutBuffer = '';
-      let stderrBuffer = '';
-
-      codexProcess.stdout?.on('data', (data) => {
-        stdoutBuffer += data.toString();
-        this.processStdout(state, stdoutBuffer);
-      });
-
-      codexProcess.stderr?.on('data', (data) => {
-        stderrBuffer += data.toString();
-      });
-
-      codexProcess.on('error', (err) => {
-        reject(new Error(`Failed to start Codex: ${err.message}`));
-      });
-
-      // Wait for process to be ready
-      setTimeout(() => resolve(state), 1000);
-    });
-  }
-
-  /** Process stdout buffer for complete JSON-RPC messages */
-  private processStdout(state: CodexSessionState, buffer: string): void {
-    const lines: string[] = buffer.split('\n');
-    // Keep last incomplete line in buffer
-    for (let i = 0; i < lines.length - 1; i++) {
-      const line = lines[i];
-      if (!line) continue;
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-
-      try {
-        const message: CodexMessage = JSON.parse(trimmed);
-        this.handleMessage(state, message);
-      } catch (err) {
-        // Ignore incomplete JSON
-      }
-    }
-  }
-
-  /** Handle incoming JSON-RPC message */
-  private handleMessage(state: CodexSessionState, message: CodexMessage): void {
-    if (message.id !== undefined && state.pendingRequests.has(message.id)) {
-      const pending = state.pendingRequests.get(message.id);
-      if (!pending) return;
-      const { resolve, reject } = pending;
-      state.pendingRequests.delete(message.id);
-
-      if (message.error) {
-        reject(new Error(`Codex error ${message.error.code}: ${message.error.message}`));
-      } else {
-        resolve(message.result);
-      }
-    } else if (message.method) {
-      // Handle notifications from Codex
-      console.log('[CodexAdapter] Notification:', message.method, message.params);
-    }
-  }
-
-  /** Send JSON-RPC request */
-  private async sendRequest(state: CodexSessionState, method: string, params?: any): Promise<any> {
-    const id = ++state.requestId;
-    const message: CodexMessage = {
-      jsonrpc: '2.0',
-      id,
-      method,
-      params,
-    };
-
-    return new Promise((resolve, reject) => {
-      state.pendingRequests.set(id, { resolve, reject });
-      state.process.stdin?.write(JSON.stringify(message) + '\n');
-
-      // Timeout after 30 seconds
-      setTimeout(() => {
-        if (state.pendingRequests.has(id)) {
-          state.pendingRequests.delete(id);
-          reject(new Error('Codex request timeout'));
-        }
-      }, 30000);
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Session Management
-  // ---------------------------------------------------------------------------
+  async initialize(config: InitConfig): Promise<void> { this.cwd = config.projectRoot; this.initialized = true; }
 
   async createSession(config: SessionConfig): Promise<Session> {
     const sessionId = config.parentID || `codex-session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    const model = config.model || this.modelConfig;
-
-    const state = await this.startCodexProcess(sessionId, model);
-    this.session = state;
-
-    return {
-      id: sessionId,
-      parentID: config.parentID,
-      title: config.title || 'AI-OFFICE Codex Session',
-      cwd: config.cwd || this.cwd,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    this.sessions.set(sessionId, { sessionId, cwd: config.cwd || this.cwd, model: config.model || this.modelConfig, process: null, lastResult: '', lastUsage: { input: 0, output: 0, total: 0 } });
+    return { id: sessionId, parentID: config.parentID, title: config.title || 'AI-OFFICE Codex Session', cwd: config.cwd || this.cwd, status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   }
 
   async promptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult> {
-    if (!this.session || this.session.sessionId !== sessionId) {
-      throw new Error(`Session ${sessionId} not found`);
-    }
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error(`Session ${sessionId} not found`);
+    if (session.process) throw new Error(`Session ${sessionId} already has a running Codex task`);
+    return this.runCodexExec(session, prompt, options);
+  }
 
+  private async runCodexExec(session: CodexSessionState, prompt: string, options?: PromptOptions): Promise<SessionResult> {
+    const args = ['exec', '--json', '--sandbox', 'workspace-write'];
+    const model = session.model?.id || this.modelConfig.id;
+    if (model) args.push('--model', model);
+    if (options?.systemPrompt) args.push('--config', `developer_instructions=${JSON.stringify(options.systemPrompt)}`);
+    args.push(prompt);
+    const child = spawn('codex', args, { cwd: session.cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    session.process = child;
+    let stdout = ''; let stderr = '';
+    child.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); });
+    child.stderr?.on('data', (data: Buffer) => { stderr += data.toString(); });
     try {
-      const result = await this.sendRequest(this.session, 'chat', {
-        message: prompt,
-        model: options?.systemPrompt ? undefined : this.modelConfig.id,
-        temperature: options?.temperature,
-        maxTokens: options?.maxTokens,
-      });
+      const [exitCode] = await Promise.race([once(child, 'close'), once(child, 'error').then(([error]) => { throw error; })]);
+      const parsed = this.parseJsonl(stdout);
+      session.lastResult = parsed.text || stdout.trim();
+      session.lastUsage = parsed.usage;
+      if (exitCode !== 0) return { text: session.lastResult, status: 'failed', error: stderr || `codex exec exited with code ${exitCode}`, usage: session.lastUsage };
+      return { text: session.lastResult, status: 'active', usage: session.lastUsage };
+    } finally { session.process = null; }
+  }
 
-      return {
-        text: result?.text || result?.response || '',
-        status: 'active',
-        usage: {
-          input: result?.usage?.inputTokens || 0,
-          output: result?.usage?.outputTokens || 0,
-          total: (result?.usage?.inputTokens || 0) + (result?.usage?.outputTokens || 0),
-        },
-      };
-    } catch (error) {
-      return {
-        text: '',
-        status: 'failed',
-        error: String(error),
-        usage: { input: 0, output: 0, total: 0 },
-      };
+  private parseJsonl(output: string): { text: string; usage: Usage } {
+    const texts: string[] = []; const usage: Usage = { input: 0, output: 0, total: 0 };
+    for (const line of output.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        const event = JSON.parse(line) as CodexEvent;
+        const text = event.item?.text || event.item?.content || event.item?.message || event.result || event.response || event.message;
+        if (typeof text === 'string') texts.push(text);
+        const reported = event.item?.usage || event.usage;
+        if (reported) { usage.input += reported.input_tokens || 0; usage.output += reported.output_tokens || 0; usage.total += reported.total_tokens || 0; }
+      } catch { /* preserve only structured JSONL events */ }
     }
+    if (usage.total === 0) usage.total = usage.input + usage.output;
+    return { text: texts.at(-1) || '', usage };
   }
 
-  // ---------------------------------------------------------------------------
-  // Tools & Scope
-  // ---------------------------------------------------------------------------
-
-  getAvailableTools(): Tool[] {
-    return [
-      { name: 'read', description: 'Read a file', inputSchema: { type: 'object' }, available: true },
-      { name: 'write', description: 'Write a file', inputSchema: { type: 'object' }, available: true },
-      { name: 'edit', description: 'Edit a file', inputSchema: { type: 'object' }, available: true },
-      { name: 'bash', description: 'Execute shell command', inputSchema: { type: 'object' }, available: true },
-      { name: 'glob', description: 'Find files by pattern', inputSchema: { type: 'object' }, available: true },
-      { name: 'grep', description: 'Search file contents', inputSchema: { type: 'object' }, available: true },
-      { name: 'list', description: 'List directory', inputSchema: { type: 'object' }, available: true },
-    ];
-  }
-
-  async checkScope(path: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
-    // Codex operates within the project directory
-    const fullPath = path.startsWith('/') ? path : `${this.cwd}/${path}`;
-
-    // Check for sensitive files
-    const sensitivePatterns = [
-      /\.env$/,
-      /\.env\./,
-      /\.npmrc$/,
-      /\.git\/.*/,
-      /id_rsa/,
-      /id_ed25519/,
-      /\.pem$/,
-      /\.key$/,
-    ];
-
-    if (sensitivePatterns.some(p => p.test(path))) {
-      return { allowed: false, reason: 'Sensitive file', kind: 'sensitive_file' };
-    }
-
-    return { allowed: true };
-  }
-
-  // ---------------------------------------------------------------------------
-  // Subagent Management
-  // ---------------------------------------------------------------------------
+  getAvailableTools(): Tool[] { return ['read', 'write', 'edit', 'bash', 'glob', 'grep', 'list'].map(name => ({ name, description: `${name} through Codex`, inputSchema: { type: 'object' }, available: true })); }
+  async checkScope(filePath: string, _operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> { return /\.env($|\.)|\.npmrc$|\.git[\\/]|id_(rsa|ed25519)|\.(pem|key)$/i.test(filePath) ? { allowed: false, reason: 'Sensitive file', kind: 'sensitive_file' } : { allowed: true }; }
 
   async spawnSubagent(config: SubagentConfig): Promise<Subagent> {
-    if (!this.session) throw new Error('No active Codex session');
-
     const subagentId = `codex-subagent-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-    // Create a new Codex process for the subagent
-    const subagentSession = await this.startCodexProcess(subagentId, config.model);
-
-    if (config.prompt) {
-      await this.sendRequest(subagentSession, 'chat', {
-        message: config.prompt,
-        model: config.model?.id,
-      });
-    }
-
-    return {
-      sessionId: subagentId,
-      name: config.name,
-      status: 'starting',
-      createdAt: new Date().toISOString(),
-    };
+    await this.createSession({ title: config.name, cwd: config.cwd || this.cwd, model: config.model, parentID: subagentId });
+    if (config.prompt) await this.promptSession(subagentId, config.prompt);
+    return { sessionId: subagentId, name: config.name, status: 'starting', createdAt: new Date().toISOString() };
   }
+  async getSubagentResult(subagentId: string): Promise<SubagentResult> { const sub = this.sessions.get(subagentId); return { sessionId: subagentId, result: sub?.lastResult || '', success: Boolean(sub), completedAt: new Date().toISOString(), usage: sub?.lastUsage || { input: 0, output: 0, total: 0 } }; }
+  getModel(): ModelConfig { return this.modelConfig; }
+  setModel(model: ModelConfig): void { this.modelConfig = model; }
+  async shutdown(): Promise<void> { for (const session of this.sessions.values()) session.process?.kill(); this.sessions.clear(); this.initialized = false; }
 
-  async getSubagentResult(subagentId: string): Promise<SubagentResult> {
-    // In a full implementation, we'd track subagent sessions
-    return {
-      sessionId: subagentId,
-      result: '',
-      success: true,
-      completedAt: new Date().toISOString(),
-      usage: { input: 0, output: 0, total: 0 },
-    };
+  async readFile(filePath: string): Promise<string> { const fs = await import('node:fs/promises'); return fs.readFile(await this.resolveSafePath(filePath), 'utf-8'); }
+  async writeFile(filePath: string, content: string): Promise<void> { const fs = await import('node:fs/promises'); await fs.writeFile(await this.resolveSafePath(filePath), content, 'utf-8'); }
+  private async resolveSafePath(input: string): Promise<string> {
+    const pathMod = await import('node:path');
+    if (!input || input.includes('\0')) throw new Error('Invalid path');
+    const root = pathMod.resolve(this.cwd); const candidate = pathMod.resolve(root, input); const relative = pathMod.relative(root, candidate);
+    if (relative === '..' || relative.startsWith(`..${pathMod.sep}`) || pathMod.isAbsolute(relative)) throw new Error('Path traversal detected: path resolves outside project root');
+    return candidate;
   }
-
-  // ---------------------------------------------------------------------------
-  // Model Management
-  // ---------------------------------------------------------------------------
-
-  getModel(): ModelConfig {
-    return this.modelConfig;
-  }
-
-  setModel(model: ModelConfig): void {
-    this.modelConfig = model;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Lifecycle
-  // ---------------------------------------------------------------------------
-
-  async shutdown(): Promise<void> {
-    if (this.session) {
-      this.session.process.kill();
-      this.session = null;
-    }
-    this.initialized = false;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Utilities
-  // ---------------------------------------------------------------------------
-
-  async readFile(path: string): Promise<string> {
-    const fs = await import('node:fs/promises');
-    const fullPath = path.startsWith('/') ? path : `${this.cwd}/${path}`;
-    return fs.readFile(fullPath, 'utf-8');
-  }
-
-  async writeFile(path: string, content: string): Promise<void> {
-    const fs = await import('node:fs/promises');
-    const fullPath = path.startsWith('/') ? path : `${this.cwd}/${path}`;
-    await fs.writeFile(fullPath, content, 'utf-8');
-  }
-
   async execCommand(cmd: string, args: string[]): Promise<ExecResult> {
-    const { spawn } = await import('node:child_process');
-    const { once } = await import('node:events');
-
-    return new Promise((resolve) => {
-      const child = spawn(cmd, args, {
-        cwd: this.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,
-      });
-
-      let stdout = '';
-      let stderr = '';
-
-      child.stdout?.on('data', (data) => { stdout += data.toString(); });
-      child.stderr?.on('data', (data) => { stderr += data.toString(); });
-
-      once(child, 'close').then((args: any[]) => {
-        const exitCode = args[0] ?? 1;
-        resolve({
-          exitCode,
-          stdout,
-          stderr,
-          timedOut: false,
-        });
-      });
-
-      once(child, 'error').then((args: any[]) => {
-        const error = args[0];
-        resolve({
-          exitCode: 1,
-          stdout,
-          stderr: stderr + (error?.message ?? String(error)),
-          timedOut: false,
-        });
-      });
-    });
+    const child = spawn(cmd, args, { cwd: this.cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: false }); let stdout = ''; let stderr = '';
+    child.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); }); child.stderr?.on('data', (data: Buffer) => { stderr += data.toString(); });
+    const [exitCode] = await once(child, 'close'); return { exitCode: typeof exitCode === 'number' ? exitCode : 1, stdout, stderr, timedOut: false };
   }
 }
 
-// ============================================================================
-// Factory Function for Registration
-// ============================================================================
-
-/** Creates a CodexAdapter instance */
-export async function createCodexAdapter(config: InitConfig): Promise<CodexAdapter> {
-  const adapter = new CodexAdapter();
-  await adapter.initialize(config);
-  return adapter;
-}
-
-// Auto-register when this module is loaded
-import {registerAdapter} from 'ai-office-core'
+export async function createCodexAdapter(config: InitConfig): Promise<CodexAdapter> { const adapter = new CodexAdapter(); await adapter.initialize(config); return adapter; }
+import { registerAdapter } from 'ai-office-core';
 registerAdapter('codex', createCodexAdapter, undefined, false);
-
-// knip-ignore\nexport default CodexAdapter;
+export default CodexAdapter;

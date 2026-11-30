@@ -22,24 +22,20 @@ export default defineConfig({
       "ai-office-core/host/AdapterFactory": path.resolve(__dirname, "packages/ai-office-core/dist/host/AdapterFactory.js"),
       "ai-office-core/host/index": path.resolve(__dirname, "packages/ai-office-core/dist/host/index.js"),
       "@opencode/plugin": path.resolve(__dirname, "node_modules/@opencode/plugin"),
-      "../src/v2.js": path.resolve(__dirname, "src/v2.ts"),
-      "../src/v1.ts": path.resolve(__dirname, "src/v1.ts"),
     },
   },
   test: {
     include: ["packages/ai-office-core/tests/**/*.test.ts", "packages/*/tests/**/*.test.ts"],
     environment: "node",
-    isolate: false,
+    isolate: true,
     testTimeout: 120_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov"],
       include: [
-        "src/core/**/*.ts",
-        "src/hooks/**/*.ts",
-        "src/v1.ts",
-        "src/v2.ts",
-        "src/cli.ts",
+        "packages/ai-office-core/src/**/*.ts",
+        "packages/ai-office-host-*/src/**/*.ts",
+        "packages/ai-office-cli/src/**/*.ts",
       ],
       exclude: [
         "src/core/log.ts",
