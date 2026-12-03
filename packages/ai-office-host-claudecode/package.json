@@ -21,7 +21,7 @@
                 },
     "dependencies":  {
                          "ai-office-core": "^4.0.0",
-                         "@anthropic-ai/sdk":  "^0.24.3",
+                         "@anthropic-ai/sdk":  "^1.14.0",
                          "zod":  "^4.6.7"
                      },
     "peerDependenciesMeta":  {
@@ -30,7 +30,7 @@
                                                        }
                              },
     "devDependencies":  {
-                            "@types/node":  "^26.6.6",
+                            "@types/node":  "^26.6.11",
                             "typescript":  "^7.0.2",
                             "vitest":  "^5.0.5"
                         },
