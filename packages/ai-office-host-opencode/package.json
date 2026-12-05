@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-opencode",
-    "version": "5.0.1",
+    "version": "5.0.2",
     "description": "OpenCode Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/OpenCodeAdapter.js",
