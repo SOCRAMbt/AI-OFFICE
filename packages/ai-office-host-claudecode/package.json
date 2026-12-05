@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-claudecode",
-    "version": "5.0.0",
+    "version": "5.0.1",
     "description": "Claude Code Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/ClaudeCodeAdapter.js",

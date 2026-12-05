@@ -1,10 +1,14 @@
 {
     "name": "ai-office-host-codex",
-    "version": "5.0.0",
+    "version": "5.0.1",
     "description": "Codex Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/CodexAdapter.js",
-    "files": ["dist", "README.md", "LICENSE"],
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
     "types": "./dist/CodexAdapter.d.ts",
     "exports": {
         ".": {
@@ -31,3 +35,4 @@
         "access": "public"
     }
 }
+

@@ -1,7 +1,7 @@
 {
   "name": "ai-office",
   "private": true,
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "Universal multi-agent framework for AI coding platforms (OpenCode, Cursor, Codex, Claude Code, Grok, Gemini)",
   "license": "MIT",
   "type": "module",
@@ -98,3 +98,4 @@
     }
   }
 }
+

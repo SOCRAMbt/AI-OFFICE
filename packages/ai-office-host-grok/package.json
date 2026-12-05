@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-grok",
-    "version": "5.0.0",
+    "version": "5.0.1",
     "description": "Grok Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/GrokAdapter.js",
