@@ -89,7 +89,7 @@ interface OpenCodeContext {
 }
 
 /** PluginContext from OpenCode (inlined to avoid dependency issues) */
-interface PluginContext {
+export interface PluginContext {
   session: OpenCodeSession;
   tool: OpenCodeToolAPI;
   permission: OpenCodePermissionAPI;
