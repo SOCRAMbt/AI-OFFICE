@@ -63,6 +63,39 @@ export interface PlatformCapabilities {
   maxContextTokens?: number;
   /** Supported model providers */
   supportedProviders: string[];
+  // New granular capabilities for HostAdapter v2
+  /** Can create new sessions */
+  canCreateSession: boolean;
+  /** Can send prompts to sessions */
+  canPromptSession: boolean;
+  /** Can list available tools */
+  canListTools: boolean;
+  /** Can check scope permissions */
+  canCheckScope: boolean;
+  /** Can spawn subagents */
+  canSpawnSubagents: boolean;
+  /** Can get subagent results */
+  canGetSubagentResult: boolean;
+  /** Can get current model config */
+  canGetModel: boolean;
+  /** Can set model config */
+  canSetModel: boolean;
+  /** Can initialize with platform config */
+  canInitialize: boolean;
+  /** Can shutdown cleanly */
+  canShutdown: boolean;
+  /** Can read files */
+  canReadFiles: boolean;
+  /** Can write files */
+  canWriteFiles: boolean;
+  /** Can execute shell commands */
+  canExecCommand: boolean;
+  /** Can watch file changes */
+  canWatchFiles: boolean;
+  /** Can get metrics/monitoring data */
+  canGetMetrics: boolean;
+  /** Can broadcast messages to sessions */
+  canBroadcast: boolean;
 }
 
 /**
@@ -79,6 +112,23 @@ export function getPlatformCapabilities(platform: PlatformType): PlatformCapabil
     shellExecution: true,
     tokenTracking: true,
     supportedProviders: [],
+    // New granular capabilities - all true by default for backward compat
+    canCreateSession: true,
+    canPromptSession: true,
+    canListTools: true,
+    canCheckScope: true,
+    canSpawnSubagents: true,
+    canGetSubagentResult: true,
+    canGetModel: true,
+    canSetModel: true,
+    canInitialize: true,
+    canShutdown: true,
+    canReadFiles: true,
+    canWriteFiles: true,
+    canExecCommand: true,
+    canWatchFiles: true,
+    canGetMetrics: true,
+    canBroadcast: true,
   };
 
   switch (platform) {

@@ -40,6 +40,7 @@ import {
   startDashboard,
   openBrowser,
 } from 'ai-office-core';
+import type { OfficeFactory, Office, Card } from 'ai-office-core';
 import { z } from 'zod';
 
 // ============================================================================
@@ -52,23 +53,29 @@ interface OpenCodeSession {
   prompt: (config: { sessionID: string; text: string; metadata?: Record<string, unknown> }) => Promise<void>;
   get: (config: { sessionID: string }) => Promise<{ model?: { id: string; providerID: string; variant?: string } } | undefined>;
   synthetic: (config: { sessionID: string; text: string; description: string }) => Promise<void>;
-  hook?: (event: string, fn: (event: any) => Promise<void>) => Promise<void>;
+  hook?: (event: string, fn: (event: unknown) => Promise<void>) => Promise<void>;
 }
 
 /** Minimal interface for OpenCode's tool API */
 interface OpenCodeToolAPI {
-  transform: (fn: (editor: { add: (tool: any) => void }) => void) => Promise<void>;
-  hook: (event: string, fn: (event: any) => Promise<void>) => Promise<void>;
+  transform: (fn: (editor: { add: (tool: unknown) => void }) => void) => Promise<void>;
+  hook: (event: string, fn: (event: unknown) => Promise<void>) => Promise<void>;
 }
 
 /** Minimal interface for OpenCode's permission API */
 interface OpenCodePermissionAPI {
-  hook: (event: string, fn: (event: any) => Promise<void>) => Promise<void>;
+  hook: (event: string, fn: (event: unknown) => Promise<void>) => Promise<void>;
+}
+
+/** Minimal interface for OpenCode's event API */
+interface OpenCodeEvent {
+  type: string;
+  data?: { sessionID?: string };
 }
 
 /** Minimal interface for OpenCode's event API */
 interface OpenCodeEventAPI {
-  subscribe: (config: { signal?: AbortSignal }) => AsyncIterable<any>;
+  subscribe: (config: { signal?: AbortSignal }) => AsyncIterable<OpenCodeEvent>;
 }
 
 /** OpenCode plugin context (minimal subset we need) */
@@ -144,7 +151,7 @@ export class OpenCodeAdapter implements HostAdapter {
   private lastResume = new Map<string, number>();
   private controller = new AbortController();
   private cwd: string = process.cwd();
-  private officeFactory: any = null; // Will be set via setOfficeFactory
+  private officeFactory: OfficeFactory | null = null;
   private toolsRegistered = false;
 
   /** Initialize with OpenCode plugin context */
@@ -175,7 +182,7 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   /** Set the OfficeFactory reference (for dashboard, scope resolution) */
-  setOfficeFactory(factory: any): void {
+  setOfficeFactory(factory: OfficeFactory): void {
     this.officeFactory = factory;
   }
 
@@ -256,12 +263,12 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   /** Register tools with OpenCode (called from v2.ts) */
-  async registerTools(office: any): Promise<void> {
+  async registerTools(office: Office): Promise<void> {
     if (!this.ctx || this.toolsRegistered) return;
     this.toolsRegistered = true;
 
     const defs = buildTools(office, {
-      onRunStart: async (runId: string, off: any) => {
+      onRunStart: async (runId: string, off: Office) => {
         if (!this.dashboardEnabled) return undefined;
         try {
           const info = await this.ensureDashboard(off.paths.projectRoot);
@@ -276,10 +283,10 @@ export class OpenCodeAdapter implements HostAdapter {
         }
         return undefined;
       },
-      getOffice: (dir: string) => this.officeFactory?.get(dir),
+      getOffice: (dir: string) => this.officeFactory!.get(dir),
     });
 
-    await this.ctx.tool.transform((editor: any) => {
+    await this.ctx.tool.transform((editor: { add: (tool: unknown) => void }) => {
       for (const [name, def] of Object.entries(defs)) {
         editor.add({
           name,
@@ -387,7 +394,7 @@ export class OpenCodeAdapter implements HostAdapter {
     if (this.ctx?.session?.get) {
       try {
         const sess = await this.ctx.session.get({ sessionID: subagentId });
-        result = (sess as any)?.title || 'Completed';
+        result = (sess as unknown as { title?: string })?.title || 'Completed';
       } catch {
         success = false;
       }
@@ -500,8 +507,8 @@ export class OpenCodeAdapter implements HostAdapter {
       child.stdout?.on('data', (data) => { stdout += data.toString(); });
       child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      once(child, 'close').then((args: any[]) => {
-        const exitCode = args[0] ?? 1;
+      once(child, 'close').then((args: unknown[]) => {
+        const exitCode = (args[0] as number) ?? 1;
         resolve({
           exitCode,
           stdout,
@@ -510,8 +517,8 @@ export class OpenCodeAdapter implements HostAdapter {
         });
       });
 
-      once(child, 'error').then((args: any[]) => {
-        const error = args[0];
+      once(child, 'error').then((args: unknown[]) => {
+        const error = args[0] as Error | undefined;
         resolve({
           exitCode: 1,
           stdout,
@@ -576,7 +583,7 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   /** El scope que aplica a una sesion, si tiene (root-aware). */
-  async scopeOf(sessionID: string): Promise<{ card: any; policy: ScopePolicy; projectRoot: string } | undefined> {
+  async scopeOf(sessionID: string): Promise<{ card: Card; policy: ScopePolicy; projectRoot: string } | undefined> {
     if (!this.officeFactory) return undefined;
     const sidDir = await this.resolveSessionDir(sessionID);
     const off = this.officeFactory.get(sidDir);
@@ -647,20 +654,21 @@ export class OpenCodeAdapter implements HostAdapter {
     if (!this.ctx) return;
     void (async () => {
       try {
-        for await (const event of this.ctx!.event.subscribe({ signal: this.controller.signal })) {
+        for await (const event of this.ctx!.event.subscribe({ signal: this.controller.signal }) as AsyncIterable<OpenCodeEvent>) {
           if (event.type === 'session.idle') {
-            const sessionID = event.data?.sessionID;
+            const sessionID = String(event.data?.sessionID ?? '');
             if (!sessionID) continue;
             try {
               const dir = await this.resolveSessionDir(sessionID);
               const off = this.officeFactory?.get(dir);
-              const state = await off?.loadState().catch(() => undefined);
+              if (!off) continue;
+              const state = await off.loadState().catch(() => undefined);
               if (!state) continue;
               if (state.status !== 'running') continue;
               if (state.halt) continue;
 
               const cards = Object.values(state.cards);
-              const pending = cards.filter((c: any) => c.state !== 'done');
+              const pending = cards.filter((c: Card) => c.state !== 'done');
               if (pending.length === 0) continue;
 
               const count = this.resumes.get(sessionID) ?? 0;
@@ -722,28 +730,29 @@ export class OpenCodeAdapter implements HostAdapter {
       return { reason: verdict.reason, kind: verdict.kind };
     };
 
-    await this.ctx.tool.hook('execute.before', async (event: any) => {
-      const tool = String(event.tool);
-      const input = (event.input ?? {}) as Record<string, unknown>;
+    await this.ctx.tool.hook('execute.before', async (event: unknown) => {
+      const ev = event as { tool?: unknown; input?: unknown; sessionID?: unknown; id?: unknown };
+      const tool = String(ev.tool);
+      const input = (ev.input ?? {}) as Record<string, unknown>;
 
       if (!FILE_WRITE_TOOLS.has(tool) && !SHELL_TOOLS.has(tool)) {
-        const scopeLectura = await this.scopeOf(event.sessionID);
-        if (scopeLectura) await (await this.tripwireFor(event.sessionID)).arm(String(event.id), scopeLectura.policy.mayTouch);
+        const scopeLectura = await this.scopeOf(String(ev.sessionID));
+        if (scopeLectura) await (await this.tripwireFor(String(ev.sessionID))).arm(String(ev.id), scopeLectura.policy.mayTouch);
         return;
       }
 
-      const scope = await this.scopeOf(event.sessionID);
+      const scope = await this.scopeOf(String(ev.sessionID));
       if (!scope) return;
 
       if (FILE_WRITE_TOOLS.has(tool)) {
         for (const rawPath of extractPaths(tool, input)) {
-          const bad = await violation(event.sessionID, rawPath);
+          const bad = await violation(String(ev.sessionID), rawPath);
           if (!bad) continue;
           const mensaje = `[OFICINA] Scope violado: ${bad.reason} (card ${scope.card.id})`;
           log.warn('scope violado (archivo)', { card: scope.card.id, path: rawPath, kind: bad.kind });
           if (this.enforceScope) throw new Error(mensaje);
         }
-        await (await this.tripwireFor(event.sessionID)).arm(String(event.id), scope.policy.mayTouch);
+        await (await this.tripwireFor(String(ev.sessionID))).arm(String(ev.id), scope.policy.mayTouch);
         return;
       }
 
@@ -758,7 +767,7 @@ export class OpenCodeAdapter implements HostAdapter {
             });
             continue;
           }
-          const bad = await violation(event.sessionID, candidate.target);
+          const bad = await violation(String(ev.sessionID), candidate.target);
           if (!bad) continue;
           const mensaje = `[OFICINA] Scope violado: ${bad.reason} (card ${scope.card.id})`;
           log.warn('scope violado (shell)', {
@@ -769,21 +778,22 @@ export class OpenCodeAdapter implements HostAdapter {
           });
           if (this.enforceScope) throw new Error(mensaje);
         }
-        await (await this.tripwireFor(event.sessionID)).arm(String(event.id), scope.policy.mayTouch);
+        await (await this.tripwireFor(String(ev.sessionID))).arm(String(ev.id), scope.policy.mayTouch);
       }
     });
 
-    await this.ctx.permission.hook('evaluate', async (event: any) => {
-      if (!WRITE_ACTIONS.has(String(event.action))) return;
+    await this.ctx.permission.hook('evaluate', async (event: unknown) => {
+      const evPerm = event as { action?: unknown; resources?: unknown[]; sessionID?: unknown; effect?: string; message?: string };
+      if (!WRITE_ACTIONS.has(String(evPerm.action))) return;
 
-      const scope = await this.scopeOf(event.sessionID);
+      const scope = await this.scopeOf(String(evPerm.sessionID));
       if (!scope) return;
 
-      for (const resource of event.resources) {
-        const bad = await violation(event.sessionID, resource);
+      for (const resource of evPerm.resources ?? []) {
+        const bad = await violation(String(evPerm.sessionID), String(resource));
         if (!bad) continue;
-        event.effect = 'deny';
-        event.message = `[OFICINA] Scope violado: ${bad.reason} (card ${scope.card.id})`;
+        evPerm.effect = 'deny';
+        evPerm.message = `[OFICINA] Scope violado: ${bad.reason} (card ${scope.card.id})`;
         log.warn('permiso denegado por scope', {
           card: scope.card.id,
           resource,
@@ -800,23 +810,24 @@ export class OpenCodeAdapter implements HostAdapter {
      * fuera del scope se reporta por el bus: detecta, no revierte.
      * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-    await this.ctx.tool.hook('execute.after', async (event: any) => {
-      const scope = await this.scopeOf(event.sessionID);
+    await this.ctx.tool.hook('execute.after', async (event: unknown) => {
+      const evAfter = event as { sessionID?: unknown; id?: unknown; tool?: unknown };
+      const scope = await this.scopeOf(String(evAfter.sessionID));
       if (!scope) return;
-      const { changes: cambios, incomplete, errors, armFailed } = await (await this.tripwireFor(event.sessionID)).check(String(event.id), scope.policy.mayTouch);
+      const { changes: cambios, incomplete, errors, armFailed } = await (await this.tripwireFor(String(evAfter.sessionID))).check(String(evAfter.id), scope.policy.mayTouch);
       if (cambios.length === 0 && !incomplete && errors.length === 0 && !armFailed) return;
 
-      const detalle = cambios.map((c: any) => `  - ${c.kind}: ${c.path}`).join('\n');
+      const detalle = cambios.map((c: { kind: string; path: string }) => `  - ${c.kind}: ${c.path}`).join('\n');
       log.warn('escrituras fuera del scope detectadas', {
         card: scope.card.id,
-        tool: event.tool,
+        tool: evAfter.tool,
         cambios: cambios.length,
         incomplete,
         errors: errors.length,
         armFailed,
       });
 
-      const sidDir = await this.resolveSessionDir(event.sessionID);
+      const sidDir = await this.resolveSessionDir(String(evAfter.sessionID));
       const offScope = this.officeFactory?.get(sidDir);
       await offScope?.bus
         .send('peer', {
@@ -828,7 +839,7 @@ export class OpenCodeAdapter implements HostAdapter {
             notice: 'scope',
             message:
               `Se detectaron ${cambios.length} cambio(s) fuera del scope de la card ${scope.card.id} ` +
-              `durante \`${event.tool}\`:\n${detalle}\n\n` +
+              `durante \`${evAfter.tool}\`:\n${detalle}\n\n` +
               `${incomplete ? 'âš ï¸ Inspección incompleta (límite de archivos alcanzado). ' : ''}` +
               `${errors.length > 0 ? `âš ï¸ ${errors.length} error(es) durante la inspección. ` : ''}` +
               `${armFailed ? 'âš ï¸ No se pudo tomar la instantánea inicial (arm falló). ' : ''}` +
@@ -843,31 +854,33 @@ export class OpenCodeAdapter implements HostAdapter {
   async registerContextHooks(): Promise<void> {
     if (!this.ctx || !this.ctx.session.hook) return;
 
-    await this.ctx.session.hook('context', async (event: any) => {
+    await this.ctx.session.hook('context', async (event: unknown) => {
       try {
         const { buildSystemPrompt } = await import('ai-office-core/systemPrompt');
-        const sid = (event as { sessionID?: string }).sessionID;
+        const ev = event as { sessionID?: string; system?: Array<{ type: string; text: string }> };
+        const sid = ev.sessionID;
         const off = typeof sid === 'string' && sid.length > 0
-          ? this.officeFactory?.get(await this.resolveSessionDir(sid))
-          : this.officeFactory?.getPrimary(this.cwd);
-        const state = await off?.loadState().catch(() => undefined);
+          ? this.officeFactory!.get(await this.resolveSessionDir(sid))
+          : this.officeFactory!.getPrimary(this.cwd);
+        const state = await off.loadState().catch(() => undefined);
         if (!state) return;
-        event.system.push({ type: 'text', text: await buildSystemPrompt(off, state) });
+        ev.system?.push({ type: 'text', text: await buildSystemPrompt(off, state) });
       } catch (err) {
         log.debug('no se pudo inyectar el estado', { error: String(err) });
       }
     });
 
-    await this.ctx.session.hook('compaction', async (event: any) => {
+    await this.ctx.session.hook('compaction', async (event: unknown) => {
       try {
         const { buildSystemPrompt } = await import('ai-office-core/systemPrompt');
-        const sid = (event as { sessionID?: string }).sessionID;
+        const ev = event as { sessionID?: string; system?: Array<{ type: string; text: string }> };
+        const sid = ev.sessionID;
         const off = typeof sid === 'string' && sid.length > 0
-          ? this.officeFactory?.get(await this.resolveSessionDir(sid))
-          : this.officeFactory?.getPrimary(this.cwd);
-        const state = await off?.loadState().catch(() => undefined);
+          ? this.officeFactory!.get(await this.resolveSessionDir(sid))
+          : this.officeFactory!.getPrimary(this.cwd);
+        const state = await off.loadState().catch(() => undefined);
         if (!state) return;
-        event.system.push({ type: 'text', text: await buildSystemPrompt(off, state) });
+        ev.system?.push({ type: 'text', text: await buildSystemPrompt(off, state) });
       } catch (err) {
         log.debug('no se pudo inyectar el estado al compactar', { error: String(err) });
       }
@@ -888,6 +901,6 @@ export async function createOpenCodeAdapter(config: InitConfig): Promise<OpenCod
 
 // Auto-register when this module is loaded
 import { registerAdapter } from 'ai-office-core';
-registerAdapter('opencode', createOpenCodeAdapter, undefined, true);
+registerAdapter('opencode', createOpenCodeAdapter, true);
 
 // knip-ignore\nexport default OpenCodeAdapter;

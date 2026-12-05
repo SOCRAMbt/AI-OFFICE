@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-cursor",
-    "version":  "4.1.0",
+    "version":  "5.0.0",
     "description":  "Cursor Host Adapter for AI-OFFICE",
     "type":  "module",
     "main":  "./dist/CursorAdapter.js",
@@ -20,7 +20,7 @@
                     "test:watch":  "vitest"
                 },
     "dependencies":  {
-                         "ai-office-core": "^4.1.0",
+                         "ai-office-core": "workspace:*",
                          "zod":  "^4.6.7"
                      },
     "peerDependencies":  {
@@ -41,6 +41,7 @@
                           "access":  "public"
                       }
 }
+
 
 
 

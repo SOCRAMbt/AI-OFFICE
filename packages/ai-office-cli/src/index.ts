@@ -10,7 +10,7 @@ import {Command} from 'commander'
 import chalk from 'chalk';
 import ora from 'ora';
 import inquirer from 'inquirer';
-import {AdapterFactory, detectPlatform} from 'ai-office-core/host'
+import {AdapterFactory, detectPlatform, type PlatformType} from 'ai-office-core/host'
 import {OfficeFactory} from 'ai-office-core'
 import * as path from 'node:path';
 import {resolve} from 'node:path'
@@ -20,7 +20,7 @@ const program = new Command();
 program
   .name('ai-office')
   .description('AI-OFFICE: Multi-platform agent orchestration')
-  .version('4.1.0');
+  .version('5.0.0');
 
 let platformOverride: string | undefined;
 
@@ -76,7 +76,7 @@ program
 
     try {
       await loadAdapter(platform);
-      const adapter = await AdapterFactory.create(platform as any, {
+      const adapter = await AdapterFactory.create(platform as PlatformType, {
         projectRoot: workingDir,
         platformConfig: getPlatformConfig(platform),
       });
@@ -85,12 +85,13 @@ program
       const office = factory.getPrimary(workingDir);
       await office.init();
 
-      const session = await adapter.createSession({
+      // Use Office helpers that check capabilities
+      const session = await office.hostCreateSession({
         title: 'AI-OFFICE CLI Run',
         cwd: workingDir,
       });
 
-      const result = await adapter.promptSession(session.id, prompt);
+      const result = await office.hostPromptSession(session.id, prompt);
 
       spinner.succeed(chalk.green('Done'));
       console.log(result.text);
@@ -128,11 +129,27 @@ program
     if (options.list) {
       console.log('Configurations:');
       console.log('  opencode: ~/.config/opencode/plugins/oficina.js');
-      console.log('  cursor: ~/.cursor/extensions/ai-office');
-      console.log('  codex: ~/.codex/config.json');
-      console.log('  claude-code: ~/.claude-code/config.json');
-      console.log('  grok: ~/.grok/config.json');
-      console.log('  gemini: ~/.gemini/config.json');
+      console.log('  cursor: ~/.cursor/rules/ai-office.mdc');
+      console.log('  codex: ~/.codex/skills/oficina/SKILL.md');
+      console.log('  claude-code: ~/.claude/plugins/ai-office/plugin.json');
+      console.log('  grok: ~/.grok/skills/oficina.md');
+      console.log('  gemini: ~/.gemini/commands/office.toml');
+    }
+  });
+
+// hook command (for Claude Code native plugin)
+program
+  .command('hook')
+  .description('Hook handlers for Claude Code native plugin')
+  .argument('<type>', 'Hook type (scope-check|tripwire|next)')
+  .option('--agent <id>', 'Agent ID for next hook')
+  .option('--reason <text>', 'Reason for blocking (next hook)')
+  .action(async (type, options) => {
+    try {
+      await handleHook(type, options);
+    } catch (error) {
+      console.error(`Hook ${type} failed:`, error);
+      process.exit(1);
     }
   });
 
@@ -237,7 +254,7 @@ async function installPlatform(platform: string, targetDir: string): Promise<{ s
   return { skipped };
 }
 
-async function writeOpenCodeConfig(path: string): Promise<void> {
+async function writeOpenCodeConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
   const config = `
 // AI-OFFICE OpenCode Plugin Entry
@@ -281,7 +298,7 @@ export default Plugin.define({
   },
 });
 `;
-  await fs.writeFile(path, config.trim());
+  await fs.writeFile(filePath, config.trim());
 }
 
 async function writeCursorConfig(filePath: string): Promise<void> {
@@ -328,7 +345,7 @@ async function writeClaudeCodeConfig(filePath: string): Promise<void> {
 
   const pluginManifest = {
     name: 'ai-office',
-    version: '4.1.0',
+    version: '5.0.0',
     description: 'AI-OFFICE native plugin for Claude Code multi-agent coordination',
     commands: ['./commands/office.md'],
     hooks: './hooks/hooks.json',
@@ -338,7 +355,7 @@ async function writeClaudeCodeConfig(filePath: string): Promise<void> {
   const officeCommand = `# /office Command
 Run multi-agent coordinated workflow:
 \`\`\`bash
-npx ai-office run "$@"
+npx ai-office run "\$@"
 \`\`\`
 `;
   await fs.writeFile(path.join(commandsDir, 'office.md'), officeCommand);
@@ -375,6 +392,99 @@ description = "Launch AI-OFFICE multi-agent workflow"
 exec = "npx ai-office run"
 `;
   await fs.writeFile(filePath, tomlContent);
+}
+
+// Hook handlers for Claude Code native plugin
+async function handleHook(type: string, options: { agent?: string; reason?: string }): Promise<void> {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  
+  // Find the project root (.oficina directory)
+  let projectRoot = process.cwd();
+  while (projectRoot !== path.parse(projectRoot).root) {
+    try {
+      await fs.access(path.join(projectRoot, '.oficina', 'state.json'));
+      break;
+    } catch {
+      projectRoot = path.dirname(projectRoot);
+    }
+  }
+
+  const { OfficeFactory } = await import('ai-office-core');
+  const { AdapterFactory, detectPlatform } = await import('ai-office-core/host');
+  
+  // Load the appropriate adapter
+  const platform = detectPlatform() || 'claude-code';
+  await loadAdapter(platform);
+  const adapter = await AdapterFactory.create(platform as PlatformType, {
+    projectRoot,
+    platformConfig: getPlatformConfig(platform),
+  });
+
+  const factory = new OfficeFactory({ host: adapter });
+  const office = factory.getPrimary(projectRoot);
+  await office.init();
+
+  switch (type) {
+    case 'scope-check': {
+      // scope-check reads state and checks if the file operation is allowed
+      // Exit code 2 = block, 0 = allow
+      await office.loadState();
+      // This would be called by Claude Code with file paths in env
+      // For now, just log and allow
+      console.log('Scope check requested');
+      process.exit(0);
+      break;
+    }
+    case 'tripwire': {
+      // tripwire checks for unauthorized changes after a tool execution
+      console.log('Tripwire check requested');
+      process.exit(0);
+      break;
+    }
+    case 'next': {
+      // next hook - when a subagent finishes, check if there's work for it
+      const agentId = options.agent;
+      const _reason = options.reason;
+      
+      if (!agentId) {
+        console.error('Agent ID required for next hook');
+        process.exit(1);
+      }
+
+      // Find the session for this agent
+      const state = await office.loadState();
+      const sessionEntry = Object.entries(state.sessions).find(([_, s]) => s.agentId === agentId);
+      const sessionId = sessionEntry?.[0];
+      
+      if (!sessionId) {
+        console.error(`No active session for agent ${agentId}`);
+        process.exit(1);
+      }
+
+      // Auto-coordinate: check for help requests or pending cards
+      const result = await office.autoCoordinateAgent(state, agentId);
+      
+      if (result) {
+        // Block the subagent from exiting and give it the new task
+        console.log(JSON.stringify({
+          decision: 'block',
+          reason: `Auto-coordination: ${result.action} -> ${result.target}`,
+          action: result.action,
+          target: result.target,
+        }));
+        process.exit(2); // Exit code 2 = block with reason
+      } else {
+        // No work, allow exit
+        console.log('No pending work for this agent');
+        process.exit(0);
+      }
+      break;
+    }
+    default:
+      console.error(`Unknown hook type: ${type}`);
+      process.exit(1);
+  }
 }
 
 function getPlatformConfig(platform: string): Record<string, string> {

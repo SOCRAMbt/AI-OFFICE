@@ -45,7 +45,18 @@ import type { EvidenceStore } from "./stores.js";
 import { createStores } from "./stores.js"
 import { logger } from "./log.js"
 import { withLock } from "./atomic.js"
-import type { HostAdapter, SubagentConfig } from "./host/HostAdapter.js"
+import type {
+  HostAdapter,
+  SubagentConfig,
+  AdapterCapabilities,
+  SessionConfig,
+  Session,
+  PromptOptions,
+  SessionResult,
+  Subagent,
+  ModelConfig,
+} from "./host/HostAdapter.js"
+import { hasCapability, assertCapability, NotImplementedError } from "./host/HostAdapter.js"
 
 const log = logger("oficina")
 
@@ -159,6 +170,59 @@ export class Office {
    */
   setHost(host: HostAdapter): void {
     ;(this as { host?: HostAdapter }).host = host
+  }
+
+  // ============================================================================
+  // Host Adapter Safe Call Helpers (v2 capability-based)
+  // ============================================================================
+
+  /**
+   * Checks if host adapter is available and supports a capability.
+   */
+  private hostHas(capability: keyof AdapterCapabilities): boolean {
+    return !!this.host && hasCapability(this.host, capability)
+  }
+
+  /**
+   * Asserts host adapter supports a capability, throws NotImplementedError if not.
+   */
+  private hostAssert(capability: keyof AdapterCapabilities, method: string): void {
+    if (!this.host) {
+      throw new NotImplementedError(method, capability)
+    }
+    assertCapability(this.host, capability, method)
+  }
+
+  /**
+   * Safely calls host.createSession if capability available.
+   */
+  async hostCreateSession(config: SessionConfig): Promise<Session> {
+    this.hostAssert('canCreateSession', 'createSession')
+    return this.host!.createSession!(config)
+  }
+
+  /**
+   * Safely calls host.promptSession if capability available.
+   */
+  async hostPromptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult> {
+    this.hostAssert('canPromptSession', 'promptSession')
+    return this.host!.promptSession!(sessionId, prompt, options)
+  }
+
+  /**
+   * Safely calls host.spawnSubagent if capability available.
+   */
+  async hostSpawnSubagent(config: SubagentConfig): Promise<Subagent> {
+    this.hostAssert('canSpawnSubagents', 'spawnSubagent')
+    return this.host!.spawnSubagent!(config)
+  }
+
+  /**
+   * Safely calls host.getModel if capability available.
+   */
+  async hostGetModel(): Promise<ModelConfig> {
+    this.hostAssert('canGetModel', 'getModel')
+    return this.host!.getModel!()
   }
 
   /** Resuelve paths reales y crea la estructura. */
@@ -385,11 +449,11 @@ export class Office {
     description: string,
     req?: { agentId?: string; cardId?: string | null },
   ): Promise<boolean | string> {
-    // NEW: Use HostAdapter if available
-    if (this.host) {
+    // NEW: Use HostAdapter v2 if available
+    if (this.hostHas('canSpawnSubagents') && this.hostHas('canPromptSession') && this.hostHas('canGetModel')) {
       try {
         // Get model config for inheritance
-        const modelConfig = this.host.getModel()
+        const modelConfig = await this.hostGetModel()
 
         const subagentConfig: SubagentConfig = {
           name: agentName,
@@ -403,10 +467,10 @@ export class Office {
           metadata: { oficina: { agent: agentName, description } },
         }
 
-        const subagent = await this.host.spawnSubagent(subagentConfig)
+        const subagent = await this.hostSpawnSubagent(subagentConfig)
 
         // Send the actual prompt to the subagent
-        await this.host.promptSession(subagent.sessionId, prompt)
+        await this.hostPromptSession(subagent.sessionId, prompt)
 
         if (req?.agentId) {
           const state = await this.loadState()
@@ -1539,7 +1603,7 @@ export class Office {
    * lo reasigna inmediatamente.
    */
   async autoCoordinateAgent(state: OfficeState, agentId: string): Promise<{ action: string; target?: string } | null> {
-    if (!this.host) return null
+    if (!this.hostHas('canPromptSession')) return null
     const roster = await this.loadRoster(state.runId)
     const agent = roster.agents[agentId]
     if (!agent || agent.state === "retired") return null
@@ -1555,7 +1619,7 @@ export class Office {
       const helpMsg = messages.find(m => m.kind === "HELP_REQUEST")
       if (helpMsg) {
         const prompt = `[AI-OFFICE MESA] Tu compañero ${helpMsg.from} necesita ayuda en su card:\n"${JSON.stringify(helpMsg.body)}"\nAcudí a colaborar respondiendo con oficina_bus o asistiendo en el archivo necesario.`
-        await this.host.promptSession(sessionId, prompt)
+        await this.hostPromptSession(sessionId, prompt)
         return { action: "HELP_RESPOND", target: helpMsg.id }
       }
     } catch {
@@ -1570,7 +1634,7 @@ export class Office {
         const claimResult = await this.claimCard(state, agentId, nextCard.id, sessionId)
         if (claimResult.ok) {
           const prompt = `[AI-OFFICE MESA] Has terminado tu tarea anterior. Pasás directamente a tomar la card ${nextCard.id}: "${nextCard.title}".\nDescripción: ${nextCard.title}\nAlcance permitido: ${JSON.stringify(nextCard.scope.mayTouch)}`
-          await this.host.promptSession(sessionId, prompt)
+          await this.hostPromptSession(sessionId, prompt)
           return { action: "CLAIM_CARD", target: nextCard.id }
         }
       }
@@ -1640,3 +1704,5 @@ export function renderFicha(ficha: Ficha): string {
     "",
   ].join("\n")
 }
+
+

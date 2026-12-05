@@ -1,6 +1,18 @@
 {
   "version": 1,
   "skills": {
+    "agent-communication": {
+      "source": "omer-metin/skills-for-antigravity",
+      "sourceType": "github",
+      "skillPath": "skills/agent-communication/SKILL.md",
+      "computedHash": "d75a0de2c6b8926ac7d622a808ef697455b2332ab76d8f86bce4cb7d113a1795"
+    },
+    "airflow-and-workflow-orchestration": {
+      "source": "vaquarkhan/data-engineering-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/airflow-and-workflow-orchestration/SKILL.md",
+      "computedHash": "9947045d04e7ffae426f0afd5766c71289223f0f8c83cca4761c7c681b07cbe2"
+    },
     "code-review": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -30,6 +42,12 @@
       "sourceType": "github",
       "skillPath": "skills/hallmark/SKILL.md",
       "computedHash": "1829aba1cd4a115d91708e266a5b2699f8de219649a5dde762a009f75af08526"
+    },
+    "hexagonal-architecture": {
+      "source": "citypaul/.dotfiles",
+      "sourceType": "github",
+      "skillPath": "claude/.claude/skills/hexagonal-architecture/SKILL.md",
+      "computedHash": "a09397209244075f411ee3c889383c174b464fde69fedfab66661f72299ac63b"
     },
     "premium": {
       "source": "bergside/awesome-design-skills",

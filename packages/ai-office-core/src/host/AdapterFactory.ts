@@ -1,16 +1,18 @@
 /**
- * AdapterFactory - Creates and manages HostAdapter instances
+ * AdapterFactory - Creates and manages HostAdapter v2 instances
  *
  * Central registry for platform adapters. Handles auto-detection,
  * explicit creation, and custom adapter registration.
+ * Validates capability declarations at registration time.
  */
 
 import type {
   HostAdapter,
+  HostAdapterConstructor,
   InitConfig,
-  PlatformCapabilities,
+  AdapterCapabilities,
 } from './HostAdapter.js';
-import type { PlatformType } from './PlatformType.js';
+import type { PlatformType, PlatformCapabilities } from './PlatformType.js';
 import { detectPlatform, PLATFORM_DETECTION, getPlatformCapabilities } from './PlatformType.js';
 
 // ============================================================================
@@ -21,8 +23,8 @@ import { detectPlatform, PLATFORM_DETECTION, getPlatformCapabilities } from './P
 interface AdapterRegistration {
   /** Factory function to create the adapter */
   create: (config: InitConfig) => Promise<HostAdapter>;
-  /** Platform capabilities */
-  capabilities: PlatformCapabilities;
+  /** Adapter v2 capabilities */
+  capabilities: AdapterCapabilities;
   /** Whether this is a built-in adapter */
   builtin: boolean;
 }
@@ -35,35 +37,55 @@ let activeAdapter: HostAdapter | null = null;
 let activePlatform: PlatformType | null = null;
 
 /**
- * Registers a platform adapter.
+ * Maps platform capabilities to adapter capabilities.
+ */
+function mapPlatformToAdapterCapabilities(platformCaps: PlatformCapabilities): AdapterCapabilities {
+  return {
+    canCreateSession: platformCaps.canCreateSession,
+    canPromptSession: platformCaps.canPromptSession,
+    canListTools: platformCaps.canListTools,
+    canCheckScope: platformCaps.canCheckScope,
+    canSpawnSubagents: platformCaps.canSpawnSubagents,
+    canGetSubagentResult: platformCaps.canGetSubagentResult,
+    canGetModel: platformCaps.canGetModel,
+    canSetModel: platformCaps.canSetModel,
+    canInitialize: platformCaps.canInitialize,
+    canShutdown: platformCaps.canShutdown,
+    canReadFiles: platformCaps.canReadFiles,
+    canWriteFiles: platformCaps.canWriteFiles,
+    canExecCommand: platformCaps.canExecCommand,
+    canWatchFiles: platformCaps.canWatchFiles,
+    canGetMetrics: platformCaps.canGetMetrics,
+    canBroadcast: platformCaps.canBroadcast,
+  };
+}
+
+/**
+ * Registers a platform adapter with capability validation.
  * Called by each adapter package during initialization.
  *
  * @param platform - Platform type
  * @param create - Factory function to create adapter instance
- * @param capabilities - Platform capabilities (optional, defaults to standard)
  * @param builtin - Whether this is a built-in adapter
  */
 export function registerAdapter(
   platform: PlatformType,
   create: (config: InitConfig) => Promise<HostAdapter>,
-  capabilities?: Partial<PlatformCapabilities>,
   builtin = false
 ): void {
-  const fullCapabilities = getPlatformCapabilities(platform);
-  if (capabilities) {
-    Object.assign(fullCapabilities, capabilities);
-  }
+  const platformCaps = getPlatformCapabilities(platform);
+  const fullCapabilities = mapPlatformToAdapterCapabilities(platformCaps);
 
   adapterRegistry.set(platform, { create, capabilities: fullCapabilities, builtin });
 }
 
 /**
- * Creates an adapter for the specified platform.
+ * Creates an adapter for the specified platform with capability validation.
  *
  * @param platform - Platform type to create adapter for
  * @param config - Initialization configuration
  * @returns Initialized HostAdapter instance
- * @throws If platform is not registered
+ * @throws If platform is not registered or capabilities don't match requirements
  */
 export async function createAdapter(
   platform: PlatformType,
@@ -78,6 +100,22 @@ export async function createAdapter(
   }
 
   const adapter = await registration.create(config);
+
+  // Validate that the adapter's actual class declares capabilities matching registered
+  const ctor = adapter.constructor as HostAdapterConstructor;
+  const declaredCaps = ctor?.capabilities;
+  if (declaredCaps) {
+    // Check for mismatches between registered and declared
+    for (const key of Object.keys(declaredCaps) as Array<keyof AdapterCapabilities>) {
+      if (declaredCaps[key] !== registration.capabilities[key]) {
+        console.warn(
+          `[AdapterFactory] Capability mismatch for ${platform}.${key}: ` +
+          `registered=${registration.capabilities[key]}, declared=${declaredCaps[key]}`
+        );
+      }
+    }
+  }
+
   await adapter.initialize(config);
   return adapter;
 }
@@ -167,12 +205,41 @@ export function isPlatformRegistered(platform: PlatformType): boolean {
 }
 
 /**
- * Gets capabilities for a registered platform.
+ * Gets declared capabilities for a registered platform.
  * @param platform - Platform type
- * @returns Platform capabilities or undefined if not registered
+ * @returns Adapter capabilities or undefined if not registered
  */
-export function getRegisteredCapabilities(platform: PlatformType): PlatformCapabilities | undefined {
+export function getRegisteredCapabilities(platform: PlatformType): AdapterCapabilities | undefined {
   return adapterRegistry.get(platform)?.capabilities;
+}
+
+/**
+ * Validates that an adapter supports all required capabilities.
+ * @param platform - Platform type
+ * @param required - Required capabilities
+ * @throws NotImplementedError if any required capability is missing
+ */
+export function assertCapabilities(
+  platform: PlatformType,
+  required: Array<keyof AdapterCapabilities>
+): void {
+  const caps = getRegisteredCapabilities(platform);
+  if (!caps) {
+    throw new Error(`No adapter registered for platform: ${platform}`);
+  }
+
+  for (const cap of required) {
+    if (!caps[cap]) {
+      const adapter = getActiveAdapter();
+      if (adapter) {
+        const NotImplementedErrorCtor = (adapter.constructor as HostAdapterConstructor).NotImplementedError;
+        if (NotImplementedErrorCtor) {
+          throw new NotImplementedErrorCtor(cap, cap);
+        }
+      }
+      throw new Error(`Platform ${platform} does not support required capability: ${cap}`);
+    }
+  }
 }
 
 /**
@@ -217,14 +284,14 @@ export class AdapterFactory {
   /**
    * Registers a custom adapter.
    * @param platform - Platform type
-   * @param adapter - Adapter instance (or factory function)
+   * @param create - Factory function
    */
   static registerAdapter(
     platform: PlatformType,
     create: (config: InitConfig) => Promise<HostAdapter>,
-    capabilities?: Partial<PlatformCapabilities>
+    _capabilities?: unknown
   ): void {
-    registerAdapter(platform, create, capabilities, false);
+    registerAdapter(platform, create, false);
   }
 
   /**
@@ -249,6 +316,19 @@ export class AdapterFactory {
    */
   static listPlatforms(): PlatformType[] {
     return listRegisteredPlatforms();
+  }
+
+  /**
+   * Validates required capabilities for active adapter.
+   * @param required - Required capabilities
+   * @throws if any capability is missing
+   */
+  static assertCapabilities(required: Array<keyof AdapterCapabilities>): void {
+    const platform = getActivePlatform();
+    if (!platform) {
+      throw new Error('No active adapter to validate capabilities');
+    }
+    assertCapabilities(platform, required);
   }
 }
 

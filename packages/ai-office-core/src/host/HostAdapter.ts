@@ -1,11 +1,76 @@
 /**
- * HostAdapter - Universal interface for AI coding platform integration
+ * HostAdapter v2 - Capability-based Universal Interface for AI Coding Platform Integration
  *
- * Every platform adapter MUST implement this exact interface.
- * The core engine depends ONLY on this interface - zero platform SDKs in core.
+ * Every platform adapter declares its capabilities and implements only the methods it supports.
+ * The core engine checks capabilities before calling methods - zero platform SDKs in core.
  */
 
 // Types imported via re-export in index.ts
+
+// ============================================================================
+// Capability Flags
+// ============================================================================
+
+/**
+ * Capability flags that adapters declare to indicate what they support.
+ * Core checks these before calling any method.
+ */
+export interface AdapterCapabilities {
+  /** Can create new sessions */
+  canCreateSession: boolean;
+  /** Can send prompts to sessions */
+  canPromptSession: boolean;
+  /** Can list available tools */
+  canListTools: boolean;
+  /** Can check scope permissions */
+  canCheckScope: boolean;
+  /** Can spawn subagents */
+  canSpawnSubagents: boolean;
+  /** Can get subagent results */
+  canGetSubagentResult: boolean;
+  /** Can get current model config */
+  canGetModel: boolean;
+  /** Can set model config */
+  canSetModel: boolean;
+  /** Can initialize with platform config */
+  canInitialize: boolean;
+  /** Can shutdown cleanly */
+  canShutdown: boolean;
+  /** Can read files */
+  canReadFiles: boolean;
+  /** Can write files */
+  canWriteFiles: boolean;
+  /** Can execute shell commands */
+  canExecCommand: boolean;
+  /** Can watch file changes */
+  canWatchFiles: boolean;
+  /** Can get metrics/monitoring data */
+  canGetMetrics: boolean;
+  /** Can broadcast messages to sessions */
+  canBroadcast: boolean;
+}
+
+/**
+ * Default capabilities - all false. Adapters must explicitly opt-in.
+ */
+export const DEFAULT_CAPABILITIES: AdapterCapabilities = {
+  canCreateSession: false,
+  canPromptSession: false,
+  canListTools: false,
+  canCheckScope: false,
+  canSpawnSubagents: false,
+  canGetSubagentResult: false,
+  canGetModel: false,
+  canSetModel: false,
+  canInitialize: false,
+  canShutdown: false,
+  canReadFiles: false,
+  canWriteFiles: false,
+  canExecCommand: false,
+  canWatchFiles: false,
+  canGetMetrics: false,
+  canBroadcast: false,
+};
 
 // ============================================================================
 // Configuration Types
@@ -207,92 +272,156 @@ export interface ExecResult {
   timedOut: boolean;
 }
 
+/** File watch event */
+export interface FileWatchEvent {
+  /** Event type */
+  type: 'change' | 'create' | 'delete';
+  /** File path */
+  path: string;
+  /** Timestamp */
+  timestamp: string;
+}
+
+/** Metrics data */
+export interface AdapterMetrics {
+  /** Active sessions count */
+  activeSessions: number;
+  /** Total tokens used */
+  totalTokens: number;
+  /** Average response time ms */
+  avgResponseTimeMs: number;
+  /** Error rate */
+  errorRate: number;
+  /** Platform-specific metrics */
+  platformData?: Record<string, unknown>;
+}
+
+/** Broadcast message */
+export interface BroadcastMessage {
+  /** Target session IDs (empty = all) */
+  targetSessionIds?: string[];
+  /** Message payload */
+  payload: unknown;
+  /** Message type */
+  type: string;
+}
+
 // ============================================================================
-// HostAdapter Interface
+// HostAdapter Constructor Interface (for static capabilities)
 // ============================================================================
 
 /**
- * HostAdapter - The universal interface every platform must implement.
+ * Constructor interface for HostAdapter - includes static capabilities property.
+ * This is how we enforce that adapter classes declare their capabilities.
+ */
+export interface HostAdapterConstructor {
+  new (...args: unknown[]): HostAdapter;
+  readonly capabilities: AdapterCapabilities;
+  NotImplementedError: typeof NotImplementedError;
+}
+
+// ============================================================================
+// HostAdapter v2 Interface - Capability-Based
+// ============================================================================
+
+/**
+ * HostAdapter v2 - The capability-based universal interface.
  *
- * This is the ONLY dependency the core engine has on platform-specific code.
- * All platform SDKs, APIs, and quirks are encapsulated behind these 12 methods.
+ * Adapters declare capabilities via static `capabilities` property on their constructor.
+ * Core engine checks capabilities before calling any method.
+ * Methods not supported by an adapter's capabilities will throw NotImplementedError.
  */
 export interface HostAdapter {
   // ---------------------------------------------------------------------------
-  // Session Management
+  // Session Management (conditional on capabilities)
   // ---------------------------------------------------------------------------
 
   /**
    * Creates a new session on the host platform.
+   * @requires canCreateSession
    * @param config - Session configuration
    * @returns The created session
+   * @throws NotImplementedError if canCreateSession is false
    */
-  createSession(config: SessionConfig): Promise<Session>;
+  createSession?(config: SessionConfig): Promise<Session>;
 
   /**
    * Sends a prompt to a session and gets the result.
+   * @requires canPromptSession
    * @param sessionId - Target session ID
    * @param prompt - User prompt text
    * @param options - Execution options
    * @returns Execution result with response, tool calls, and usage
+   * @throws NotImplementedError if canPromptSession is false
    */
-  promptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult>;
+  promptSession?(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult>;
 
   // ---------------------------------------------------------------------------
-  // Tools & Scope
+  // Tools & Scope (conditional on capabilities)
   // ---------------------------------------------------------------------------
 
   /**
    * Returns all tools available on this platform.
-   * Used by the core to understand platform capabilities.
+   * @requires canListTools
    * @returns Array of tool definitions
+   * @throws NotImplementedError if canListTools is false
    */
-  getAvailableTools(): Tool[];
+  getAvailableTools?(): Tool[];
 
   /**
    * Checks if a path/operation is within the allowed scope.
+   * @requires canCheckScope
    * @param path - File or directory path to check
    * @param operation - Type of operation
    * @returns Scope check result
+   * @throws NotImplementedError if canCheckScope is false
    */
-  checkScope(path: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult>;
+  checkScope?(path: string, operation: 'read' | 'write' | 'exec'): Promise<ScopeResult>;
 
   // ---------------------------------------------------------------------------
-  // Subagent Management
+  // Subagent Management (conditional on capabilities)
   // ---------------------------------------------------------------------------
 
   /**
    * Spawns a subagent (child session) on the host platform.
+   * @requires canSpawnSubagents
    * @param config - Subagent configuration
    * @returns The spawned subagent
+   * @throws NotImplementedError if canSpawnSubagents is false
    */
-  spawnSubagent(config: SubagentConfig): Promise<Subagent>;
+  spawnSubagent?(config: SubagentConfig): Promise<Subagent>;
 
   /**
    * Gets the result of a completed subagent.
+   * @requires canGetSubagentResult
    * @param subagentId - Subagent session ID
    * @returns Subagent execution result
+   * @throws NotImplementedError if canGetSubagentResult is false
    */
-  getSubagentResult(subagentId: string): Promise<SubagentResult>;
+  getSubagentResult?(subagentId: string): Promise<SubagentResult>;
 
   // ---------------------------------------------------------------------------
-  // Model Management
+  // Model Management (conditional on capabilities)
   // ---------------------------------------------------------------------------
 
   /**
    * Gets the current model configuration.
+   * @requires canGetModel
    * @returns Current model config
+   * @throws NotImplementedError if canGetModel is false
    */
-  getModel(): ModelConfig;
+  getModel?(): ModelConfig;
 
   /**
    * Sets the model configuration for future sessions.
+   * @requires canSetModel
    * @param model - New model configuration
+   * @throws NotImplementedError if canSetModel is false
    */
-  setModel(model: ModelConfig): void;
+  setModel?(model: ModelConfig): void;
 
   // ---------------------------------------------------------------------------
-  // Lifecycle
+  // Lifecycle (required - all adapters must implement)
   // ---------------------------------------------------------------------------
 
   /**
@@ -307,30 +436,119 @@ export interface HostAdapter {
   shutdown(): Promise<void>;
 
   // ---------------------------------------------------------------------------
-  // Utilities
+  // Filesystem (conditional on capabilities)
   // ---------------------------------------------------------------------------
 
   /**
    * Reads a file from the filesystem.
+   * @requires canReadFiles
    * @param path - File path (relative to project root)
    * @returns File contents
+   * @throws NotImplementedError if canReadFiles is false
    */
-  readFile(path: string): Promise<string>;
+  readFile?(path: string): Promise<string>;
 
   /**
    * Writes a file to the filesystem.
+   * @requires canWriteFiles
    * @param path - File path (relative to project root)
    * @param content - File content
+   * @throws NotImplementedError if canWriteFiles is false
    */
-  writeFile(path: string, content: string): Promise<void>;
+  writeFile?(path: string, content: string): Promise<void>;
 
   /**
    * Executes a shell command.
+   * @requires canExecCommand
    * @param cmd - Command to execute
    * @param args - Command arguments
    * @returns Execution result
+   * @throws NotImplementedError if canExecCommand is false
    */
-  execCommand(cmd: string, args: string[]): Promise<ExecResult>;
+  execCommand?(cmd: string, args: string[]): Promise<ExecResult>;
+
+  // ---------------------------------------------------------------------------
+  // Extended Capabilities (conditional)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Watches for file changes.
+   * @requires canWatchFiles
+   * @param paths - Paths to watch
+   * @param callback - Event handler
+   * @returns Cleanup function
+   * @throws NotImplementedError if canWatchFiles is false
+   */
+  watchFiles?(paths: string[], callback: (event: FileWatchEvent) => void): Promise<() => void>;
+
+  /**
+   * Gets adapter metrics.
+   * @requires canGetMetrics
+   * @returns Current metrics
+   * @throws NotImplementedError if canGetMetrics is false
+   */
+  getMetrics?(): Promise<AdapterMetrics>;
+
+  /**
+   * Broadcasts a message to sessions.
+   * @requires canBroadcast
+   * @param message - Broadcast message
+   * @throws NotImplementedError if canBroadcast is false
+   */
+  broadcast?(message: BroadcastMessage): Promise<void>;
+}
+
+// ============================================================================
+// Capability Validation Helpers
+// ============================================================================
+
+/**
+ * Error thrown when an adapter method is called but not supported by capabilities.
+ */
+export class NotImplementedError extends Error {
+  constructor(method: string, capability: string) {
+    super(`Method ${method} not implemented: adapter does not declare capability ${capability}`);
+    this.name = 'NotImplementedError';
+  }
+}
+
+/**
+ * Validates that an adapter supports a required capability.
+ * @param adapter - The adapter instance
+ * @param capability - Required capability key
+ * @param method - Method name for error message
+ * @throws NotImplementedError if capability not declared
+ */
+export function assertCapability(
+  adapter: HostAdapter,
+  capability: keyof AdapterCapabilities,
+  method: string
+): void {
+  const ctor = adapter.constructor as HostAdapterConstructor;
+  const caps = ctor?.capabilities;
+  if (!caps || !caps[capability]) {
+    throw new NotImplementedError(method, capability);
+  }
+}
+
+/**
+ * Checks if an adapter supports a capability.
+ */
+export function hasCapability(
+  adapter: HostAdapter,
+  capability: keyof AdapterCapabilities
+): boolean {
+  const ctor = adapter.constructor as HostAdapterConstructor;
+  const caps = ctor?.capabilities;
+  return !!caps?.[capability];
+}
+
+/**
+ * Gets all capabilities declared by an adapter.
+ */
+export function getCapabilities(adapter: HostAdapter): AdapterCapabilities {
+  const ctor = adapter.constructor as HostAdapterConstructor;
+  return ctor?.capabilities ?? DEFAULT_CAPABILITIES;
 }
 
 // Re-export PlatformCapabilities and getPlatformCapabilities from PlatformType

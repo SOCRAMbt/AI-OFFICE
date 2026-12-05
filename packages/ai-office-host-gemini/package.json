@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-gemini",
-    "version": "4.1.0",
+    "version": "5.0.0",
     "description": "Gemini Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/GeminiAdapter.js",
@@ -24,7 +24,7 @@
         "test:watch": "vitest"
     },
     "dependencies": {
-        "ai-office-core": "^4.1.0",
+        "ai-office-core": "workspace:*",
         "zod": "^4.6.7"
     },
     "peerDependenciesMeta": {
@@ -45,3 +45,4 @@
         "@google/generative-ai": "^0.15.0"
     }
 }
+

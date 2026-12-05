@@ -77,3 +77,12 @@ benchmarks/proof-of-value/tasks/*/type-fest-repo/
 # Local development
 .local/
 *.local
+# Codex and Antigravity
+codex
+.antigravity
+
+
+# Oficina runtime state
+.oficina/
+.opencode/
+

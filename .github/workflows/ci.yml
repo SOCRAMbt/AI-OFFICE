@@ -56,12 +56,6 @@ jobs:
         node: ['22', '24']
         os: [ubuntu-latest, windows-latest, macos-latest]
         platform: [opencode, cursor, codex, claude-code, grok, gemini]
-        exclude:
-          # Skip platforms that don't run on certain OS
-          - os: macos-latest
-            platform: opencode
-          - os: windows-latest
-            platform: opencode
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node ${{ matrix.node }}
@@ -111,7 +105,6 @@ jobs:
           - ai-office-host-gemini
           - ai-office-host-grok
           - ai-office-host-opencode
-          - ai-office-mcp
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22

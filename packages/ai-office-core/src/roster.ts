@@ -8,6 +8,204 @@
 import type { AgentState, Roster, RosterEntry, Ficha, FichaSource } from "./types.js"
 import { nowIso, readJson, writeJsonAtomic } from "./fsx.js"
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Hierarchical Role System (T-09)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Jerarquía de roles en el equipo de proyecto. */
+export type ProjectRole =
+  | "ceo"
+  | "pm"
+  | "techlead"
+  | "teamlead"
+  | "worker"
+  | "qa"
+  | "security"
+  | "integrator"
+
+/** Nivel en la jerarquía (para validar delegaciones). Mayor = más autoridad. */
+export const PROJECT_ROLE_LEVEL: Record<ProjectRole, number> = {
+  ceo: 8,
+  pm: 7,
+  techlead: 6,
+  teamlead: 5,
+  worker: 4,
+  qa: 3,
+  security: 2,
+  integrator: 1,
+}
+
+/** Roles que pueden delegar a qué otros roles (top-down flow). */
+export const DELEGATION_RULES: Record<ProjectRole, ProjectRole[]> = {
+  ceo: ["pm", "techlead", "teamlead", "worker", "qa", "security", "integrator"],
+  pm: ["techlead", "teamlead", "worker", "qa", "security"],
+  techlead: ["teamlead", "worker", "qa", "security"],
+  teamlead: ["worker", "qa", "security"],
+  worker: [],
+  qa: [],
+  security: [],
+  integrator: [],
+}
+
+/** Capabilities por rol de proyecto. */
+export const ROLE_CAPABILITIES: Record<ProjectRole, string[]> = {
+  ceo: [
+    "strategic-planning",
+    "budget-approval",
+    "governance",
+    "stakeholder-management",
+    "risk-acceptance",
+    "organizational-design",
+  ],
+  pm: [
+    "project-planning",
+    "scope-management",
+    "timeline-management",
+    "resource-allocation",
+    "stakeholder-communication",
+    "risk-management",
+    "delivery-tracking",
+    "change-control",
+  ],
+  techlead: [
+    "architecture-decision",
+    "technical-standards",
+    "code-review-authority",
+    "tech-debt-management",
+    "tool-selection",
+    "performance-optimization",
+    "security-architecture",
+    "scalability-planning",
+  ],
+  teamlead: [
+    "team-coordination",
+    "task-decomposition",
+    "sprint-planning",
+    "code-review",
+    "mentoring",
+    "blocker-resolution",
+    "quality-enforcement",
+    "knowledge-sharing",
+  ],
+  worker: [
+    "implementation",
+    "debugging",
+    "testing",
+    "documentation",
+    "refactoring",
+    "feature-development",
+    "bug-fixing",
+  ],
+  qa: [
+    "test-planning",
+    "test-execution",
+    "automation",
+    "quality-gates",
+    "release-validation",
+    "defect-tracking",
+    "acceptance-testing",
+    "performance-testing",
+  ],
+  security: [
+    "threat-modeling",
+    "vulnerability-assessment",
+    "security-review",
+    "compliance-check",
+    "penetration-testing",
+    "incident-response",
+    "secure-code-review",
+    "dependency-audit",
+  ],
+  integrator: [
+    "merge-gate-management",
+    "quality-gates",
+    "release-coordination",
+    "integration-testing",
+    "deployment-orchestration",
+    "rollback-management",
+    "artifact-validation",
+    "final-approval",
+  ],
+}
+
+/** Approval authorities por rol de proyecto. */
+export const ROLE_APPROVAL_AUTHORITIES: Record<ProjectRole, string[]> = {
+  ceo: ["budget", "strategy", "governance", "risk-acceptance", "organizational-changes"],
+  pm: ["scope-changes", "timeline-changes", "resource-allocation", "delivery-acceptance"],
+  techlead: ["architecture", "technical-standards", "tooling", "tech-debt", "security-architecture"],
+  teamlead: ["task-approach", "code-quality", "sprint-commitment", "team-process"],
+  worker: ["own-implementation", "unit-tests", "documentation-updates"],
+  qa: ["test-results", "quality-gate-pass", "release-readiness", "acceptance-criteria"],
+  security: ["security-findings", "compliance-status", "vulnerability-remediation", "penetration-test-results"],
+  integrator: ["merge-approval", "gate-pass", "deployment-approval", "rollback-decision", "final-delivery"],
+}
+
+/** Qué roles reportan a qué (bottom-up flow). */
+export const REPORTING_LINE: Record<ProjectRole, ProjectRole | null> = {
+  ceo: null,
+  pm: "ceo",
+  techlead: "pm",
+  teamlead: "techlead",
+  worker: "teamlead",
+  qa: "techlead",
+  security: "techlead",
+  integrator: "pm",
+}
+
+/** Mapea rol de ficha (string) a ProjectRole canónico. */
+export function mapToProjectRole(role: string): ProjectRole | null {
+  const normalized = role.toLowerCase().replace(/[^a-z]/g, "")
+  const directMap: Record<string, ProjectRole> = {
+    ceo: "ceo",
+    pm: "pm",
+    projectmanager: "pm",
+    techlead: "techlead",
+    technicallead: "techlead",
+    teamlead: "teamlead",
+    worker: "worker",
+    developer: "worker",
+    engineer: "worker",
+    qa: "qa",
+    qaengineer: "qa",
+    testengineer: "qa",
+    security: "security",
+    securityauditor: "security",
+    securityengineer: "security",
+    integrator: "integrator",
+  }
+  return directMap[normalized] ?? null
+}
+
+/** Valida si un rol puede delegar a otro según la jerarquía. */
+export function canDelegate(fromRole: string, toRole: string): boolean {
+  const from = mapToProjectRole(fromRole)
+  const to = mapToProjectRole(toRole)
+  if (!from || !to) return false
+  return DELEGATION_RULES[from].includes(to)
+}
+
+/** Obtiene la línea de reporte (hacia arriba) para un rol. */
+export function getReportingLine(role: string): ProjectRole[] {
+  const projectRole = mapToProjectRole(role)
+  if (!projectRole) return []
+  const line: ProjectRole[] = []
+  let current: ProjectRole | null = REPORTING_LINE[projectRole]
+  while (current) {
+    line.push(current)
+    current = REPORTING_LINE[current]
+  }
+  return line
+}
+
+/** Obtiene los subordinados directos (hacia abajo) para un rol. */
+export function getDirectReports(role: string): ProjectRole[] {
+  const projectRole = mapToProjectRole(role)
+  if (!projectRole) return []
+  return Object.entries(REPORTING_LINE)
+    .filter(([, manager]) => manager === projectRole)
+    .map(([subordinate]) => subordinate as ProjectRole)
+}
+
 export class RosterStore {
   constructor(
     private readonly rosterPath: string,

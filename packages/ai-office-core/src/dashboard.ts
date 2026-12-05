@@ -132,16 +132,22 @@ export async function startDashboard(
   return undefined
 }
 
+interface CardForLiesCheck {
+  state?: string
+  rejections?: number
+  attempts?: number
+}
+
 /**
  * Cuenta las "mentiras atrapadas": cards que llegaron a `done` solo tras
  * fallos de gate (rejections > 0 o attempts > 1), o cards `blocked_escalated`
  * que el agente no pudo arreglar en 3 intentos.
  */
-export function countLiesCaught(cards: Record<string, any> | undefined | null): number {
+export function countLiesCaught(cards: Record<string, CardForLiesCheck> | undefined | null): number {
   if (!cards) return 0
   let n = 0
   for (const c of Object.values(cards)) {
-    if (!c || typeof c !== "object") continue
+    if (!c) continue
     if (c.state === "blocked_escalated") {
       n += 1
       continue

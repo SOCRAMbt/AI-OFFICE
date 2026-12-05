@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-opencode",
-    "version": "4.1.0",
+    "version": "5.0.0",
     "description": "OpenCode Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/OpenCodeAdapter.js",
@@ -24,7 +24,7 @@
         "test:watch": "vitest"
     },
     "dependencies": {
-        "ai-office-core": "^4.1.0",
+        "ai-office-core": "workspace:*",
         "zod": "^4.6.7"
     },
     "peerDependencies": {
@@ -50,3 +50,4 @@
         "@opencode-ai/plugin": "^1.19.6"
     }
 }
+

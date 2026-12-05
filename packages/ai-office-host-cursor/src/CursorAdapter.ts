@@ -48,11 +48,11 @@ interface VSCodeAPI {
     saveTextDocument: (document: { uri: { fsPath: string }; getText: () => string }) => Promise<boolean>;
   };
   commands: {
-    executeCommand: (command: string, ...args: any[]) => Promise<any>;
-    registerCommand: (command: string, callback: (...args: any[]) => any) => { dispose: () => void };
+    executeCommand: (command: string, ...args: unknown[]) => Promise<unknown>;
+    registerCommand: (command: string, callback: (...args: unknown[]) => unknown) => { dispose: () => void };
   };
   extensions: {
-    getExtension: (extensionId: string) => { exports: any } | undefined;
+    getExtension: (extensionId: string) => { exports: unknown } | undefined;
   };
   env: {
     machineId: string;
@@ -395,8 +395,8 @@ export class CursorAdapter implements HostAdapter {
       child.stdout?.on('data', (data) => { stdout += data.toString(); });
       child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      once(child, 'close').then((res: any[]) => {
-        const exitCode = res[0] ?? 1;
+      once(child, 'close').then((res: unknown[]) => {
+        const exitCode = (res[0] as number) ?? 1;
         resolve({
           exitCode,
           stdout,
@@ -405,8 +405,8 @@ export class CursorAdapter implements HostAdapter {
         });
       });
 
-      once(child, 'error').then((res: any[]) => {
-        const error = res[0];
+      once(child, 'error').then((res: unknown[]) => {
+        const error = res[0] as Error | undefined;
         resolve({
           exitCode: 1,
           stdout,
@@ -444,6 +444,6 @@ export async function createCursorAdapter(config: InitConfig): Promise<CursorAda
 }
 
 // Auto-register when this module is loaded
-registerAdapter('cursor', createCursorAdapter, undefined, false);
+registerAdapter('cursor', createCursorAdapter, false);
 
 // knip-ignore\nexport default CursorAdapter;

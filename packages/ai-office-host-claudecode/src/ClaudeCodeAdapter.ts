@@ -38,7 +38,7 @@ interface ToolCall {
 /** Anthropic message param */
 interface AnthropicMessage {
   role: 'user' | 'assistant';
-  content: string | Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: any }>;
+  content: string | Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }>;
 }
 
 /** Tool definition for Anthropic */
@@ -359,8 +359,8 @@ export class ClaudeCodeAdapter implements HostAdapter {
       child.stdout?.on('data', (data) => { stdout += data.toString(); });
       child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      once(child, 'close').then((args: any[]) => {
-        const exitCode = args[0] ?? 1;
+      once(child, 'close').then((args: unknown[]) => {
+        const exitCode = (args[0] as number) ?? 1;
         resolve({
           exitCode,
           stdout,
@@ -369,8 +369,8 @@ export class ClaudeCodeAdapter implements HostAdapter {
         });
       });
 
-      once(child, 'error').then((args: any[]) => {
-        const error = args[0];
+      once(child, 'error').then((args: unknown[]) => {
+        const error = args[0] as Error | undefined;
         resolve({
           exitCode: 1,
           stdout,
@@ -395,6 +395,6 @@ export async function createClaudeCodeAdapter(config: InitConfig): Promise<Claud
 
 // Auto-register when this module is loaded
 import { registerAdapter } from 'ai-office-core';
-registerAdapter('claude-code', createClaudeCodeAdapter, undefined, false);
+registerAdapter('claude-code', createClaudeCodeAdapter, false);
 
 // knip-ignore\nexport default ClaudeCodeAdapter;

@@ -104,5 +104,4 @@ export class CodexAdapter implements HostAdapter {
 
 export async function createCodexAdapter(config: InitConfig): Promise<CodexAdapter> { const adapter = new CodexAdapter(); await adapter.initialize(config); return adapter; }
 import { registerAdapter } from 'ai-office-core';
-registerAdapter('codex', createCodexAdapter, undefined, false);
-export default CodexAdapter;
+registerAdapter('codex', createCodexAdapter, false);

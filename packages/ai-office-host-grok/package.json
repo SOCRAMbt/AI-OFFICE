@@ -1,6 +1,6 @@
 {
     "name": "ai-office-host-grok",
-    "version": "4.1.0",
+    "version": "5.0.0",
     "description": "Grok Host Adapter for AI-OFFICE",
     "type": "module",
     "main": "./dist/GrokAdapter.js",
@@ -24,7 +24,7 @@
         "test:watch": "vitest"
     },
     "dependencies": {
-        "ai-office-core": "^4.1.0",
+        "ai-office-core": "workspace:*",
         "zod": "^4.6.7"
     },
     "devDependencies": {
@@ -45,3 +45,4 @@
         }
     }
 }
+

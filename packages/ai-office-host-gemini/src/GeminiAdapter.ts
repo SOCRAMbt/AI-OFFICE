@@ -331,8 +331,8 @@ export class GeminiAdapter implements HostAdapter {
       child.stdout?.on('data', (data) => { stdout += data.toString(); });
       child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      once(child, 'close').then((args: any[]) => {
-        const exitCode = args[0] ?? 1;
+      once(child, 'close').then((args: unknown[]) => {
+        const exitCode = (args[0] as number) ?? 1;
         resolve({
           exitCode,
           stdout,
@@ -341,8 +341,8 @@ export class GeminiAdapter implements HostAdapter {
         });
       });
 
-      once(child, 'error').then((args: any[]) => {
-        const error = args[0];
+      once(child, 'error').then((args: unknown[]) => {
+        const error = args[0] as Error | undefined;
         resolve({
           exitCode: 1,
           stdout,
@@ -367,6 +367,6 @@ export async function createGeminiAdapter(config: InitConfig): Promise<GeminiAda
 
 // Auto-register when this module is loaded
 import { registerAdapter } from 'ai-office-core';
-registerAdapter('gemini', createGeminiAdapter, undefined, false);
+registerAdapter('gemini', createGeminiAdapter, false);
 
 // knip-ignore\nexport default GeminiAdapter;

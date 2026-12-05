@@ -62,7 +62,7 @@ export class GrokAdapter implements HostAdapter {
         defaultHeaders: {
           'x-api-key': apiKey,
         },
-      } as any);
+      } as unknown as ConstructorParameters<typeof OpenAI>[0]);
     }
 
     this.initialized = true;
@@ -311,8 +311,8 @@ export class GrokAdapter implements HostAdapter {
       child.stdout?.on('data', (data) => { stdout += data.toString(); });
       child.stderr?.on('data', (data) => { stderr += data.toString(); });
 
-      once(child, 'close').then((args: any[]) => {
-        const exitCode = args[0] ?? 1;
+      once(child, 'close').then((args: unknown[]) => {
+        const exitCode = (args[0] as number) ?? 1;
         resolve({
           exitCode,
           stdout,
@@ -321,8 +321,8 @@ export class GrokAdapter implements HostAdapter {
         });
       });
 
-      once(child, 'error').then((args: any[]) => {
-        const error = args[0];
+      once(child, 'error').then((args: unknown[]) => {
+        const error = args[0] as Error | undefined;
         resolve({
           exitCode: 1,
           stdout,
@@ -347,6 +347,6 @@ export async function createGrokAdapter(config: InitConfig): Promise<GrokAdapter
 
 // Auto-register when this module is loaded
 import { registerAdapter } from 'ai-office-core';
-registerAdapter('grok', createGrokAdapter, undefined, false);
+registerAdapter('grok', createGrokAdapter, false);
 
 // knip-ignore\nexport default GrokAdapter;

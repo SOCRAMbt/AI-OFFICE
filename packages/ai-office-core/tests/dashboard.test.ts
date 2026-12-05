@@ -83,7 +83,7 @@ beforeEach(async () => {
   )
 
   port = 4300 + Math.floor(Math.random() * 200)
-  child = spawn(process.execPath, [path.resolve(process.cwd(), "dashboard", "server.mjs"), "--oficina", path.join(tmp, ".oficina"), "--no-open", "--port", String(port)], { stdio: "ignore" })
+  child = spawn(process.execPath, [path.resolve(process.cwd(), "packages", "ai-office-cli", "assets", "dashboard", "server.mjs"), "--oficina", path.join(tmp, ".oficina"), "--no-open", "--port", String(port)], { stdio: "ignore" })
   await waitForServer(`http://127.0.0.1:${port}/api/state`)
 })
 

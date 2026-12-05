@@ -1,6 +1,6 @@
 {
     "name": "ai-office-core",
-    "version":  "4.1.0",
+    "version":  "5.0.0",
     "description":  "AI-OFFICE Core Engine - Platform-agnostic agent orchestration",
     "type":  "module",
     "main":  "./dist/index.js",
