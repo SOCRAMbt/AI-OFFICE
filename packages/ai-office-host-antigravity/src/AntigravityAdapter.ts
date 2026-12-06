@@ -10,10 +10,8 @@
  * There is NO model SDK and NO API key: the model and authentication belong to
  * Antigravity. This is NOT the Gemini CLI and does NOT use `~/.gemini/commands`.
  *
- * NOTE: registration into the core AdapterFactory is intentionally omitted here
- * because the core `PlatformType` union does not yet include 'antigravity'
- * (core is out of this package's scope). The principal wires registration when
- * 'antigravity' is added to core.
+ * The core `PlatformType` union includes 'antigravity' and this adapter is wired
+ * into the core AdapterFactory via registerAdapter('antigravity', createAntigravityAdapter).
  */
 
 import type {

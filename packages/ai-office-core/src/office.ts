@@ -122,6 +122,8 @@ export class Office {
   readonly rosterStore: RosterStore
   readonly leases: LeaseStore
   readonly candidates = new CandidateRegistry()
+  /** Cadena de promesas que serializa las reservas de slots in-process. */
+  private reservationTail: Promise<unknown> = Promise.resolve()
 
   /**
    * Host adapter for platform-specific operations.
@@ -921,6 +923,71 @@ export class Office {
         updatedAt: nowIso(this.options.clock),
       }
     }
+  }
+
+  /**
+   * Cuenta los workers ACTIVOS de la corrida: toda sesión worker viva (con o
+   * sin cardId) MÁS las reservas en vuelo. El coordinador/principal NO está
+   * en `sessions` (nunca se le hace bind), así que no cuenta.
+   */
+  countActiveWorkers(state: OfficeState): number {
+    return Object.keys(state.sessions).length + (state.reservations ?? 0)
+  }
+
+  /**
+   * Reserva atómica de slots de worker bajo lock de corrida.
+   *
+   * Une conteo + reserva en una sola operación transaccional: cuenta workers
+   * activos (bindings + reservas en vuelo) contra el tope persistido
+   * (`maxParallelAgents`, alias `maxAgents`, default 2) y devuelve cuántos
+   * slots concede (0..requested). Dos dispatches concurrentes comparten la
+   * misma cuenta persistida, así que ninguno supera el tope.
+   *
+   * @returns número de slots concedidos (el caller debe spawnear tantos).
+   */
+  async reserveWorkerSlots(requested: number): Promise<number> {
+    // Serializa in-process (withLock no garantiza orden en el mismo proceso
+    // porque el mkdir-lock se crea y borra muy rápido). El file-lock sigue
+    // cubriendo el caso multi-proceso.
+    const run = this.reservationTail.then(() => this.#reserveWorkerSlotsLocked(requested))
+    this.reservationTail = run.catch(() => undefined)
+    return run
+  }
+
+  async #reserveWorkerSlotsLocked(requested: number): Promise<number> {
+    const state = await this.loadState()
+    return this.withRunLock(state, async (fresh) => {
+      const cap = fresh.maxParallelAgents ?? fresh.maxAgents ?? DEFAULT_MAX_PARALLEL_AGENTS
+      const active = this.countActiveWorkers(fresh)
+      const available = Math.max(0, cap - active)
+      const grant = Math.max(0, Math.min(Math.floor(requested), available))
+      if (grant > 0) {
+        fresh.reservations = (fresh.reservations ?? 0) + grant
+        await this.saveState(fresh)
+      }
+      return grant
+    })
+  }
+
+  /**
+   * Confirma las reservas: pone `reservations` en 0. Las sesiones reales ya
+   * materializadas quedan en `sessions` (cuentan como activas); las que
+   * fallaron no dejan binding y su reserva se libera acá.
+   */
+  async commitReservations(): Promise<void> {
+    const state = await this.loadState()
+    await this.withRunLock(state, async (fresh) => {
+      fresh.reservations = 0
+      await this.saveState(fresh)
+    })
+  }
+
+  /**
+   * Termina un worker: borra su binding del todo (libera el slot). Se usa
+   * cuando la sesión del worker terminó/falló/canceló.
+   */
+  endSession(state: OfficeState, sessionId: string): void {
+    delete state.sessions[sessionId]
   }
 
   /** Card en curso de una sesión. */

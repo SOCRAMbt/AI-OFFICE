@@ -269,16 +269,35 @@ async function findGitRoot(start: string): Promise<string | null> {
   }
 }
 
+/** ¿El directorio se ve como raíz de proyecto (tiene package.json o .git)? */
+async function isProjectRoot(dir: string): Promise<boolean> {
+  for (const marker of ["package.json", ".git"]) {
+    try {
+      const stat = await fs.stat(path.join(dir, marker))
+      if (stat) return true
+    } catch {
+      // marker ausente
+    }
+  }
+  return false
+}
+
 export async function materializeAgent(
   projectRoot: string,
   ficha: Ficha,
   briefing: Briefing,
   factoryMeta?: { createdForTask?: string; stackTags?: string[] },
 ): Promise<string> {
-  // VERIFICAR que projectRoot es root del repo (tiene .git o package.json)
-  const gitRoot = await findGitRoot(projectRoot)
-  const targetRoot = gitRoot ?? projectRoot
-  
+  // Si projectRoot ya es un proyecto (tiene package.json o .git), ESCRIBIR AHÍ.
+  // Solo subir a un git root ANCESTOR cuando projectRoot es un subdirectorio
+  // pelado (sin package.json ni .git) de un monorepo. Esto evita que un tmp dir
+  // bajo un home que es repo git (C:\Users\<user>\.git) escape a la raíz del home.
+  const resolvedRoot = path.resolve(projectRoot)
+  const looksLikeProject = await isProjectRoot(resolvedRoot)
+  const targetRoot = looksLikeProject
+    ? resolvedRoot
+    : (await findGitRoot(resolvedRoot)) ?? resolvedRoot
+
   const dir = path.join(targetRoot, ".opencode", "agents")
   await ensureDir(dir)
 

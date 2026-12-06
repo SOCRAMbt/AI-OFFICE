@@ -39,10 +39,10 @@ Or place the folder in `.agents/plugins/` (workspace) / `~/.gemini/config/plugin
 ai-office run "prompt"
 ```
 
-## Registration note
-The core `PlatformType` union does not yet include `'antigravity'`, so this
-package does not self-register into the AdapterFactory. The principal adds
-`'antigravity'` to core and wires `registerAdapter('antigravity', createAntigravityAdapter)`.
+## Registration
+The core `PlatformType` union includes `'antigravity'` and the adapter is wired
+into the `AdapterFactory` via `registerAdapter('antigravity', createAntigravityAdapter)`.
+The CLI exposes it as `install --platform antigravity` and in the interactive selector.
 
 ## Links
 - [Antigravity plugins](https://antigravity.google/docs/plugins/)

@@ -8,6 +8,11 @@
 #   4. Concurrency: aunque se dispare dos veces, solo una publicación corre.
 #   5. NO se publica desde la raíz: la raíz es `private: true`. Se publica
 #      cada workspace público, enumerado explícitamente en la matriz de abajo.
+#   6. Un job previo OBLIGATORIO (`preflight`, del que depende `publish` vía
+#      `needs`) empaqueta los 9 workspaces, los instala en un consumidor vacío
+#      con Node 22 y corre `ai-office --version` + `ai-office install
+#      --platform antigravity`, verificando que los scripts del plugin existan.
+#      Si el consumidor no puede instalar/usar los tarballs, NO se publica nada.
 #
 # Disparadores: release publicada (flujo normal) o manual desde Actions.
 name: Publish (npm)
@@ -27,9 +32,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ─────────────────────────────────────────────────────────────────────────
+  # PREFLIGHT OBLIGATORIO: prueba de consumidor real con los tarballs empaquetados.
+  # Es `needs` del job de publish: si esto falla, no se publica ningún workspace.
+  # ─────────────────────────────────────────────────────────────────────────
+  preflight:
+    name: Preflight — consumidor real (Node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build all packages
+        run: npm run build
+
+      # Empaqueta los 9 workspaces, instala los tarballs en un dir vacío y corre
+      # `ai-office --version` + `ai-office install --platform antigravity`,
+      # verificando plugin.json + scripts/*.mjs en el destino. Exit != 0 aborta.
+      - name: Verify consumer install
+        run: npm run verify:consumer
+
   publish:
     name: publicar ${{ matrix.package }} con provenance
     runs-on: ubuntu-latest
+    needs: preflight
     environment: npm
     strategy:
       fail-fast: false
@@ -68,10 +100,21 @@ jobs:
 
       - name: Publicar ${{ matrix.package }}
         run: npm publish -w "${{ matrix.package }}" --provenance --access public
-        # NPM_TOKEN solo se usa si el paquete no tiene granular-tokenless
-        # provenance disponible; preferimos trusted publishers de npm
-        # configurados contra este workflow (npmjs.com → Settings →
-        # Trusted publishing). Con provenance OIDC habilitada en npm,
-        # no hace falta ningún secret.
+        # AUTENTICACIÓN — dos modos soportados, en orden de preferencia:
+        #
+        #   1. Trusted publishing (OIDC) — RECOMENDADO. En npmjs.com, cada
+        #      paquete → Settings → Trusted publishing, se configura:
+        #        Provider: GitHub Actions
+        #        Repository: SOCRAMbt/ai-office
+        #        Workflow file: .github/workflows/publish.yml
+        #        Environment: npm
+        #      Con esto, npm valida el token OIDC de la corrida (este workflow
+        #      pide `id-token: write`) y NO hace falta ningún secret. Es el
+        #      camino por defecto y el que deja la publicación firmada/proven.
+        #
+        #   2. NPM_TOKEN (fallback) — solo si un paquete todavía NO tiene
+        #      trusted publishing configurado. Se guarda como secret de repo
+        #      y se inyecta acá abajo vía NODE_AUTH_TOKEN. Es un token de
+        #      larga vida: preferir migrar a trusted publishing y borrarlo.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

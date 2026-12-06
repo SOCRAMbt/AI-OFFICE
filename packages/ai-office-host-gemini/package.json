@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-gemini",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "Gemini host adapter for AI-OFFICE (RETIRED — superseded by ai-office-host-antigravity; no model API)",
   "type": "module",
   "main": "./dist/GeminiAdapter.js",
@@ -24,8 +24,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.3",
-    "zod": "^4.6.7"
+    "ai-office-core": "^5.0.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

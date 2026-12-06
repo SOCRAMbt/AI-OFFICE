@@ -1,4 +1,45 @@
 
+## [5.0.4] - 2026-12-06
+
+### Fixed
+- **CI reproducible**: `package-lock.json` tenía 603/612 entradas sin
+  `resolved`+`integrity` (npm 10 local lo toleraba, npm 11 / Node 24 no →
+  `npm ci` rojo en 9/9 runners). Regenerado con npm real: 606/625 con
+  integridad (19 = symlinks de workspace locales), 9 workspaces, sin fantasmas.
+- **Cap global atómico de workers**: nueva reserva transaccional
+  (`reserveWorkerSlots`) bajo lock de corrida + mutex in-process; cuenta TODA
+  sesión worker viva (con o sin cardId), coordinador excluido; ningún dispatch,
+  retry, complemento ni default de tool supera el tope persistido
+  (`--max-parallel-agents`, default 2; `--maxagents` alias deprecado).
+- **Tests de path Windows**: `materializeAgent` ya no escapa al `.git` del home
+  (usa `projectRoot` si tiene package.json/.git); los 2 tests pre-existentes de
+  dispatch ahora pasan en Windows.
+- **Antigravity instalable E2E**: `scripts/` se empaqueta (`files[]`); `install
+  --platform antigravity` copia el plugin COMPLETO al target oficial; CLI con
+  antigravity en selector/help/configPaths/detect/config --list.
+- **Claude Code**: `.claude-plugin/plugin.json` con versión leída del package en
+  runtime (no hardcodeada).
+- **Detección de versión de plugin**: `docsync` ahora lee `@opencode/plugin` de
+  `peerDependencies` (antes sólo `dependencies` → 'desconocida').
+
+### Changed
+- **Plataformas retiradas**: `cursor`, `grok`, `gemini` dejan de ser destinos
+  instalables (sin superficie nativa headless real). Sus paquetes conservan el
+  contrato `HostAdapter` como **deprecated** (declarados, no instalables). La
+  CLI las rechaza con "retirado: usá la skill proof-of-done".
+- **OpenCode**: SDK canónico `@opencode/plugin` v2; `@opencode-ai/plugin`
+  removido de peer/dev/overrides.
+- **CI**: `ci.yml` cubre push/PR a main/develop/release/**; matriz `smoke-hosts`
+  (Node 22/24 × opencode/claude-code/codex/antigravity) que lee
+  `process.env.PLATFORM`; `fail-fast: false`. `publish.yml` con job `preflight`
+  obligatorio (Node 22: ci+build+`verify:consumer`) antes de publicar.
+- **Docs**: dashboard visual eliminado de docs vivas (index.html, TypeDoc,
+  QUE-ES, DESIGN, AGENTS, issue forms, .npmignore); landing a `ai-office-cli`
+  v5.0.x; `check-docs.ts` ampliado (README.es, READMEs de paquete, docs vivas)
+  con test fail-a-propósito.
+- **CLI**: superficie honesta (opencode/claude-code/codex/antigravity); sin
+  propagación de API keys de proveedor.
+
 ## [5.0.3] - 2026-12-05
 
 ### Fixed

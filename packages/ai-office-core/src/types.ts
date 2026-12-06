@@ -406,6 +406,15 @@ export interface OfficeState {
    * el motor necesita saber contra qué card está trabajando esa sesión.
    */
   sessions: Record<string, SessionBinding>
+  /**
+   * Reservas de slots en vuelo (spawns en curso no materializados todavía).
+   *
+   * La reserva atómica (`reserveWorkerSlots`) incrementa este contador bajo
+   * lock; `commitReservations` lo pone en 0 cuando los spawns terminan (las
+   * sesiones reales quedan en `sessions`). Cuenta para el tope de workers
+   * activos para que dos dispatches concurrentes no lo superen.
+   */
+  reservations?: number
   /** Modo de ejecución: `full` arquitectura de 4 capas, `lite` Modo Célula (1 ejecutor +1 revisor). */
   mode?: "full" | "lite"
   /**

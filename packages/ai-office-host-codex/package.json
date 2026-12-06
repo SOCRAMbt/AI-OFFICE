@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-codex",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "Codex Host Adapter for AI-OFFICE",
   "type": "module",
   "main": "./dist/CodexAdapter.js",
@@ -27,7 +27,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.3"
+    "ai-office-core": "^5.0.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
