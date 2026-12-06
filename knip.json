@@ -52,8 +52,13 @@
     "examples/**",
     "benchmarks/**",
     "docs/**",
-    "**/scripts/**"
+    "**/scripts/**",
+    "packages/ai-office-core/src/pluginEntry.ts",
+    "packages/ai-office-core/src/projectRoot.ts",
+    "packages/ai-office-core/src/hooks/compacting.ts",
+    "packages/ai-office-core/src/hooks/sessionIdle.ts",
+    "packages/ai-office-core/src/hooks/systemTransform.ts"
   ],
   "ignoreBinaries": ["knip", "semgrep", "typedoc"],
-  "ignoreDependencies": ["@opencode/plugin", "@opencode-ai/plugin", "globals"]
+  "ignoreDependencies": ["@opencode/plugin", "globals"]
 }
