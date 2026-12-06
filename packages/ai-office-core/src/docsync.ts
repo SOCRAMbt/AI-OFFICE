@@ -114,6 +114,7 @@ async function readPluginApiVersion(projectRoot: string): Promise<{ version: str
         }
         const range =
           pkg.dependencies?.["@opencode/plugin"] ??
+          pkg.peerDependencies?.["@opencode/plugin"] ??
           pkg.peerDependencies?.["@opencode-ai/plugin"] ??
           pkg.dependencies?.["@opencode-ai/plugin"]
         if (range) {

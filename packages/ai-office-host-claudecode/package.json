@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-claudecode",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "Claude Code Host Adapter for AI-OFFICE (native plugin + CLI orchestration, no model API)",
   "type": "module",
   "main": "./dist/ClaudeCodeAdapter.js",
@@ -29,7 +29,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.3",
+    "ai-office-core": "^5.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

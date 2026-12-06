@@ -1,7 +1,7 @@
 {
   "name": "ai-office",
   "private": true,
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "Universal multi-agent framework for AI coding platforms (OpenCode, Cursor, Codex, Claude Code, Grok, Gemini)",
   "license": "MIT",
   "type": "module",
@@ -56,6 +56,9 @@
     "docs:sync": "tsx scripts/sync-docs.ts",
     "docs:check": "tsx scripts/sync-docs.ts --check && tsx scripts/check-docs.ts",
     "smoke": "tsx scripts/smoke-e2e.mts",
+    "verify:consumer": "node scripts/verify-consumer.mjs",
+    "verify:consumer:pack": "node scripts/verify-consumer.mjs --pack-only",
+    "verify:release": "npm run build && npm run verify:consumer",
     "prepublishOnly": "npm run typecheck && npm run test && npm run build",
     "clean": "rimraf dist packages/ai-office-cli/dist packages/ai-office-core/dist packages/ai-office-host-claudecode/dist packages/ai-office-host-codex/dist packages/ai-office-host-cursor/dist packages/ai-office-host-gemini/dist packages/ai-office-host-grok/dist packages/ai-office-host-opencode/dist"
   },
@@ -64,6 +67,7 @@
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^9.39.5",
+    "rimraf": "^5.0.0",
     "tsx": "^4.20.3",
     "turbo": "^2.0.0",
     "typescript": "^6.0.3",
@@ -72,7 +76,7 @@
     "vitest": "^5.1.1",
     "zod": "^4.6.7"
   },
-  "packageManager": "npm@10.8.2",
+  "packageManager": "npm@10.9.8",
   "overrides": {
     "zod": "^4.6.7",
     "glob": "^10.0.0",

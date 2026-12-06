@@ -98,12 +98,12 @@ Resultado:
   la historia a proposito: es el email publico de la cuenta npm, reescribir 2 de
   77 commits romperia clones por cero beneficio.
 - **Tarballs**: AKIAIOSFODNN7EXAMPLE (fixture canonico de AWS para tests) en
-  snapshots de demo del dashboard - falso positivo verificado. .bak stale se
-  colo en 3.1.2/3.1.3 (sin secretos, codigo viejo).
-- **Vulnerabilidad real corregida**: dashboard/server.mjs binea a todas las
-  interfaces (0.0.0.0) y expone datos de la corrida a la red local. Desde
-  v3.1.5 binea a 127.0.0.1. Ademas, los prefix-checks de traversal llevan
-  separador explicito.
+  snapshots de demo del panel local (retirado) - falso positivo verificado.
+  .bak stale se colo en 3.1.2/3.1.3 (sin secretos, codigo viejo).
+- **Vulnerabilidad real corregida**: el servidor del panel local (retirado en
+  v5.0.x) bineaba a todas las interfaces (0.0.0.0) y exponia datos de la
+  corrida a la red local. Desde v3.1.5 binea a 127.0.0.1. Ademas, los
+  prefix-checks de traversal llevan separador explicito.
 - **Guard durable**: 	ests/packaging.test.ts corre 
 pm pack --dry-run en la
   suite y aborta el publish si el tarball contiene .bak, .env, .npmrc,

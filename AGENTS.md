@@ -4,15 +4,21 @@
 
 AI-OFFICE: Multi-platform agent orchestration with Host Adapter Pattern.
 
-**Monorepo**: 8 packages managed with Turborepo
+**Monorepo**: 9 packages managed with Turborepo
 - `ai-office-core` - Platform-agnostic core engine
-- `ai-office-host-opencode` - OpenCode adapter
-- `ai-office-host-cursor` - Cursor adapter
-- `ai-office-host-codex` - Codex adapter
-- `ai-office-host-claudecode` - Claude Code adapter
-- `ai-office-host-grok` - Grok adapter
-- `ai-office-host-gemini` - Gemini adapter
-- `ai-office-cli` - Unified CLI
+- `ai-office-host-opencode` - OpenCode adapter (native)
+- `ai-office-host-claudecode` - Claude Code adapter (native)
+- `ai-office-host-codex` - Codex adapter (native)
+- `ai-office-host-antigravity` - Antigravity adapter (native)
+- `ai-office-host-cursor` - Cursor adapter (RETIRED, declared only)
+- `ai-office-host-grok` - Grok adapter (RETIRED, declared only)
+- `ai-office-host-gemini` - Gemini adapter (RETIRED, declared only)
+- `ai-office-cli` - Unified CLI (`ai-office-cli` on npm, bin `ai-office`)
+
+**Native hosts:** OpenCode, Claude Code, Codex, Antigravity. Any other agent
+uses the `proof-of-done` skill (instructions only). Cursor, Grok and Gemini CLI
+are retired: they have no real headless native surface, so their packages keep
+the `HostAdapter` contract but are not installable.
 
 ## Architecture
 
@@ -26,19 +32,19 @@ The core engine (`ai-office-core`) has **ZERO platform dependencies**. All platf
 │  Office, OfficeFactory, State, Cards, Gates, Bus, Roster   │
 │  ZERO platform SDKs                                         │
 └──────────────────────────┬──────────────────────────────────┘
-                           │ HostAdapter Interface (12 methods)
+                           │ HostAdapter Interface (13 methods)
         ┌──────────────────┼──────────────────┐
         ▼                  ▼                  ▼
 ┌───────────────┐  ┌───────────────┐  ┌───────────────┐
-│ OpenCode      │  │ Cursor        │  │ Codex         │
+│ OpenCode      │  │ Claude Code   │  │ Codex         │
 │ Adapter       │  │ Adapter       │  │ Adapter       │
-│ (ctx API)     │  │ (VS Code API) │  │ (JSON-RPC)    │
+│ (ctx API)     │  │ (Anthropic)   │  │ (JSON-RPC)    │
 └───────────────┘  └───────────────┘  └───────────────┘
         ▼                  ▼                  ▼
 ┌───────────────┐  ┌───────────────┐  ┌───────────────┐
-│ Claude Code   │  │ Grok          │  │ Gemini        │
+│ Antigravity   │  │ (retired)     │  │ (retired)     │
 │ Adapter       │  │ Adapter       │  │ Adapter       │
-│ (Anthropic)   │  │ (OpenAI)      │  │ (Google)      │
+│ (agy CLI)     │  │ not install.  │  │ not install.  │
 └───────────────┘  └───────────────┘  └───────────────┘
 ```
 
@@ -79,12 +85,13 @@ npm run smoke
 - **Entry**: `src/OpenCodeAdapter.ts`
 - **Dependencies**: `ai-office-core`, `zod`
 - **Peer**: `@opencode-ai/plugin`
-- **Contains**: All v2.ts logic (spawner, dashboard, hooks, tripwire, auto-continuation)
+- **Contains**: All plugin logic (spawner, mesa render, hooks, tripwire, auto-continuation)
 
 ### ai-office-host-cursor
 - **Entry**: `src/CursorAdapter.ts`
 - **Dependencies**: `ai-office-core`, `zod`
 - **Peer**: `vscode`
+- **Status**: RETIRED — declared only, not installable (no headless native surface).
 
 ### ai-office-host-codex
 - **Entry**: `src/CodexAdapter.ts`
@@ -95,18 +102,25 @@ npm run smoke
 - **Entry**: `src/ClaudeCodeAdapter.ts`
 - **Dependencies**: `ai-office-core`, `@anthropic-ai/sdk`, `zod`
 
+### ai-office-host-antigravity
+- **Entry**: `src/AntigravityAdapter.ts`
+- **Dependencies**: `ai-office-core`, `zod`
+- **CLI**: `agy`
+
 ### ai-office-host-grok
 - **Entry**: `src/GrokAdapter.ts`
 - **Dependencies**: `ai-office-core`, `openai`, `zod`
+- **Status**: RETIRED — declared only, not installable.
 
 ### ai-office-host-gemini
 - **Entry**: `src/GeminiAdapter.ts`
 - **Dependencies**: `ai-office-core`, `@google/generative-ai`, `zod`
+- **Status**: RETIRED — declared only, not installable. Use Antigravity instead.
 
 ### ai-office-cli
 - **Entry**: `src/index.ts`
 - **Dependencies**: `ai-office-core`, `commander`, `chalk`, `ora`, `inquirer`
-- **Bin**: `ai-office`
+- **Bin**: `ai-office` (published to npm as `ai-office-cli`)
 
 ## Development Workflow
 
@@ -194,7 +208,8 @@ Each package extends base config with:
 ### GitHub Actions Matrix
 - **Node**: 20, 22
 - **OS**: ubuntu-latest, windows-latest, macos-latest
-- **Platforms**: opencode, cursor, codex, claude-code, grok, gemini
+- **Platforms (native)**: opencode, claude-code, codex, antigravity
+- **Retired (declared, not installable)**: cursor, grok, gemini
 
 ### Gates (All Must Pass)
 1. TypeCheck (Node 20, 22)

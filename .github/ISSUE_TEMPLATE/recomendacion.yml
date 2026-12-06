@@ -37,7 +37,7 @@ body:
     id: context
     attributes:
       label: Tu contexto
-      description: ¿Cómo estás usando oficina-opencode (o por qué todavía no)? ¿Con qué stack/agentes? Esto calibra la prioridad.
+      description: ¿Cómo estás usando ai-office-cli (o por qué todavía no)? ¿Con qué stack/agentes? Esto calibra la prioridad.
   - type: textarea
     id: evidence
     attributes:

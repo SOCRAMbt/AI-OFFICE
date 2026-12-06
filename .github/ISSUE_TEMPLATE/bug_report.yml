@@ -10,9 +10,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Versión de oficina-opencode
-      description: Output de `npm ls -g oficina-opencode` o `npx oficina-opencode --version`
-      placeholder: "3.3.0"
+      label: Versión de ai-office-cli
+      description: Output de `npm ls -g ai-office-cli` o `npx ai-office-cli --version`
+      placeholder: "5.0.3"
     validations:
       required: true
   - type: dropdown
@@ -21,9 +21,11 @@ body:
       label: ¿Qué usás?
       options:
         - OpenCode + plugin (/oficina)
-        - CLI `oficina`
-        - Dashboard
-        - Las dos primeras
+        - CLI `ai-office`
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Skill proof-of-done
         - Otro (comentá abajo)
     validations:
       required: true

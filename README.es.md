@@ -23,10 +23,10 @@
 <!-- BEGIN GENERATED: facts -->
 | | |
 |---|---|
-| **Paquete** | `ai-office` v5.0.3 |
+| **Paquete** | `ai-office` v5.0.4 |
 | **Tools** | 18 |
 | **Hooks** | 7 |
-| **API de plugin** | `@opencode/plugin@1.19.6` |
+| **API de plugin** | `@opencode/plugin@2.3.2` |
 | **Node** | >=22 |
 | **Catálogo** | 258 agentes resolubles en 18 divisiones |
 | **Divisiones** | academic, design, engineering, finance, game-development, gis, healthcare, marketing, paid-media, product, project-management, research, sales, spatial-computing, specialized, strategy, support, testing |

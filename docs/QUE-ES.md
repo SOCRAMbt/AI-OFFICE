@@ -3,10 +3,10 @@
 <!-- BEGIN GENERATED: facts -->
 | | |
 |---|---|
-| **Paquete** | `ai-office` v5.0.3 |
+| **Paquete** | `ai-office` v5.0.4 |
 | **Tools** | 18 |
 | **Hooks** | 7 |
-| **API de plugin** | `@opencode/plugin@1.19.6` |
+| **API de plugin** | `@opencode/plugin@2.3.2` |
 | **Node** | >=22 |
 | **Catálogo** | 258 agentes resolubles en 18 divisiones |
 | **Divisiones** | academic, design, engineering, finance, game-development, gis, healthcare, marketing, paid-media, product, project-management, research, sales, spatial-computing, specialized, strategy, support, testing |
@@ -300,8 +300,7 @@ Y si querés mirar por debajo, todo está en `.oficina/`: el tablero, el histori
 ### La prueba rápida (5 minutos)
 
 ```bash
-npm install -g oficina-opencode
-oficina install --target ~/.config/opencode
+npx ai-office-cli install
 ```
 
 Y en `~/.config/opencode/opencode.json`:
@@ -352,7 +351,7 @@ Es la diferencia entre un asistente que responde y una oficina que entrega.
 
 ---
 
-## 12. Qué hay de nuevo en v3.2.0 (y qué sigue siendo limitación)
+## 12. Qué hay de nuevo (y qué sigue siendo limitación)
 
 **Lo nuevo:**
 
@@ -361,10 +360,9 @@ Es la diferencia entre un asistente que responde y una oficina que entrega.
 - **Traits**: el dispatch inyecta solo los traits del stack detectado (TypeScript strict, Vitest, Windows/PowerShell…).
 - **Memoria episódica** .oficina/memory.md: hasta 150 líneas con rotación FIFO; al reabrir una corrida, el dispatch recibe el resumen.
 - **Matching = 0.70**.
-- **Dashboard SSE en vivo** (dark, Linear/Grafana-like): tabboard, gates detallados por card, bus inspector y visor de memory.md.
+- **Mesa como artefacto**: el tablero de la corrida (agentes, cards, gates) se renderiza a disco en `.oficina/`, auditable y portable — sin servidor ni puerto.
 
 **Lo que sigue siendo límite, sin excusas:**
 
 - Un plugin de OpenCode **no es un sandbox de OS**. Un interpreter embebido con escritura (python -c, node -e, heredocs) puede escapar al guard; el tripwire lo **detecta después**, no lo revierte.
 - La evidencia demuestra criterios de aceptación, no que el producto sea el correcto. La decisión sigue siendo tuya.
-- El dashboard es para localhost: bindea a 127.0.0.1 y **no tiene autenticación**. No lo expongas a la red.

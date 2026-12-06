@@ -32,8 +32,28 @@
     "packages/ai-office-host-gemini": {
       "entry": ["src/GeminiAdapter.ts"],
       "project": ["src/**/*.ts"]
+    },
+    "packages/ai-office-host-antigravity": {
+      "entry": ["src/AntigravityAdapter.ts"],
+      "project": ["src/**/*.ts"]
     }
   },
-  "ignore": ["**/dist/**", "**/node_modules/**", "**/*.test.ts", "**/*.spec.ts", "**/vitest.config.ts"],
-  "ignoreDependencies": ["@opencode/plugin", "@opencode-ai/plugin"]
+  "ignore": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/vitest.config.ts",
+    ".agents/**",
+    "agents/**",
+    "commands/**",
+    "skills/**",
+    "scripts/**",
+    "examples/**",
+    "benchmarks/**",
+    "docs/**",
+    "**/scripts/**"
+  ],
+  "ignoreBinaries": ["knip", "semgrep", "typedoc"],
+  "ignoreDependencies": ["@opencode/plugin", "@opencode-ai/plugin", "globals"]
 }

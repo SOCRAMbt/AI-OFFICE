@@ -1,4 +1,4 @@
-# Good first issues — propuestas listas para abrir (v3.3.x)
+# Good first issues — propuestas listas para abrir (v5.0.x)
 
 Cinco tareas reales, acotadas y verificables, pensadas para gente nueva. Pueden abrirse con el label `good first issue` + `help wanted` desde cualquier cuenta con permisos de creación de issues (gh CLI o la UI). Están redactadas para que no dependan de contexto previo.
 
@@ -20,7 +20,7 @@ En el README principal, arriba del bloque generado, agregar un resumen en inglé
 
 Agregar `oficina stats` al CLI (`src/cli.ts`): lee `state.json` de `<PROJECT_ROOT>/.oficina/` y muestra en una tabla: runId, status, cards (todo/in_progress/review/done), iteración, y cuántos agentes siguen vivos (heartbeats). Sin tocar el motor.
 
-**Hecho cuando:** `oficina stats` funciona en un `.oficina/` de ejemplo (`npm run dashboard:demo` produce uno), con tests en `tests/cli.test.ts` de al menos 3 casos.
+**Hecho cuando:** `oficina stats` funciona en un `.oficina/` de ejemplo (corrido con `/oficina` o un fixture en `tests/`), con tests en `tests/cli.test.ts` de al menos 3 casos.
 
 ## 3) Badge de "Tests" dinámico vía static real, o eliminarlo
 

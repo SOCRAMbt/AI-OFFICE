@@ -4,6 +4,15 @@
  *
  * Provides a single CLI entry point that auto-detects the platform
  * and runs AI-OFFICE on any supported platform.
+ *
+ * Installable platforms (honest surface):
+ *   - opencode      (OpenCode plugin, @opencode/plugin v2)
+ *   - codex         (Codex CLI skill; the IDE extension does NOT support plugins)
+ *   - claude-code   (Claude Code native plugin, .claude-plugin/plugin.json)
+ *   - antigravity   (Google Antigravity native plugin, full copy)
+ *
+ * Retired as install targets (use the `proof-of-done` skill instead):
+ *   - cursor, grok, gemini
  */
 
 import {Command} from 'commander'
@@ -14,42 +23,63 @@ import {AdapterFactory, detectPlatform, type PlatformType} from 'ai-office-core/
 import {OfficeFactory} from 'ai-office-core'
 import * as path from 'node:path';
 import {resolve} from 'node:path'
+import {createRequire} from 'node:module'
+import {fileURLToPath} from 'node:url'
+
+const require = createRequire(import.meta.url);
+
+// Version is read from package.json at runtime — never hardcoded.
+const pkg = require('../package.json') as { version: string };
+const VERSION = pkg.version;
+
+/** Platforms the CLI can install for. */
+const INSTALLABLE = ['opencode', 'codex', 'claude-code', 'antigravity'] as const;
+/** Platforms retired as install targets. */
+const RETIRED = ['cursor', 'grok', 'gemini'] as const;
+const RETIRED_MESSAGE = 'retirado: usá la skill proof-of-done';
 
 const program = new Command();
 
 program
   .name('ai-office')
   .description('AI-OFFICE: Multi-platform agent orchestration')
-  .version('5.0.3');
+  .version(VERSION);
 
 let platformOverride: string | undefined;
 
 // Global options
 program
-  .option('-p, --platform <platform>', 'Force platform (opencode|cursor|codex|claude-code|grok|gemini)')
+  .option('-p, --platform <platform>', `Force platform (${INSTALLABLE.join('|')})`)
   .option('-c, --config-dir <dir>', 'Configuration directory')
   .option('-v, --verbose', 'Verbose output')
   .hook('preAction', (thisCommand) => {
+    // The global -p/--platform may be parsed at the program level (commander
+    // assigns it there when it follows the subcommand name); read both.
     const opts = thisCommand.opts();
-    platformOverride = opts.platform;
+    const globalOpts = thisCommand.parent?.opts() ?? {};
+    platformOverride = opts.platform ?? globalOpts.platform;
   });
 
 // install command
 program
   .command('install')
   .description('Install AI-OFFICE configuration for a platform')
-  .option('--platform <platform>', 'Platform to install for (opencode|cursor|codex|claude-code|grok|gemini)')
-  .option('--target <path>', 'Target directory for installation')
+  .option('--platform <platform>', `Platform to install for (${INSTALLABLE.join('|')})`)
+  .option('--target <path>', 'Target directory for installation (workspace root, or ~ for global)')
   .option('--json', 'Output JSON result')
   .action(async (options) => {
-    const targetPlatform = options.platform || await selectPlatform();
+    // The global -p/--platform can shadow the subcommand flag in commander;
+    // fall back to the value captured in preAction.
+    const targetPlatform = options.platform || platformOverride || await selectPlatform();
     const targetDir = options.target || process.cwd();
     const spinner = ora(`Installing AI-OFFICE for ${targetPlatform}...`).start();
 
     try {
       const result = await installPlatform(targetPlatform, targetDir);
       spinner.succeed(chalk.green(`AI-OFFICE installed for ${targetPlatform}`));
-      
+      if (result.installedTo) {
+        console.log(chalk.dim(`  -> ${result.installedTo}`));
+      }
       if (options.json) {
         console.log(JSON.stringify({ ok: true, ...result }));
       }
@@ -71,6 +101,11 @@ program
   .action(async (prompt, options) => {
     const workingDir = options.dir ? resolve(options.dir) : process.cwd();
     const platform = platformOverride || detectPlatform() || await selectPlatform();
+
+    if (isRetired(platform)) {
+      console.error(chalk.red(`${platform}: ${RETIRED_MESSAGE}`));
+      process.exit(1);
+    }
 
     const spinner = ora(`Running on ${platform}...`).start();
 
@@ -107,16 +142,16 @@ program
   .description('Detect the current platform')
   .action(() => {
     const platform = detectPlatform();
-    if (platform) {
+    if (platform && !isRetired(platform)) {
       console.log(chalk.green(`Detected platform: ${platform}`));
+    } else if (platform && isRetired(platform)) {
+      console.log(chalk.yellow(`${platform} is retired as an install target. ${RETIRED_MESSAGE}`));
     } else {
       console.log(chalk.yellow('No platform detected. Set one of these env vars:'));
       console.log('  OPENCODE_CONFIG_DIR, OPENCODE_SESSION_ID (OpenCode)');
-      console.log('  CURSOR_TRACE_ID, VSCODE_PID (Cursor)');
       console.log('  CODEX_SESSION_ID (Codex)');
       console.log('  CLAUDE_CODE_ENTRYPOINT (Claude Code)');
-      console.log('  GROK_API_KEY, XAI_API_KEY (Grok)');
-      console.log('  GOOGLE_API_KEY, GEMINI_API_KEY (Gemini)');
+      console.log('  ANTIGRAVITY_SESSION_ID, ANTIGRAVITY_CLI (Antigravity)');
     }
   });
 
@@ -129,11 +164,11 @@ program
     if (options.list) {
       console.log('Configurations:');
       console.log('  opencode: ~/.config/opencode/plugins/oficina.js');
-      console.log('  cursor: ~/.cursor/rules/ai-office.mdc');
       console.log('  codex: ~/.codex/skills/oficina/SKILL.md');
-      console.log('  claude-code: ~/.claude/plugins/ai-office/plugin.json');
-      console.log('  grok: ~/.grok/skills/oficina.md');
-      console.log('  gemini: ~/.gemini/commands/office.toml');
+      console.log('  claude-code: ~/.claude/plugins/ai-office/.claude-plugin/plugin.json');
+      console.log('  antigravity: <workspace>/.agents/plugins/ai-office/ (or ~/.gemini/config/plugins/)');
+      console.log('');
+      console.log(chalk.dim('Retired (use the proof-of-done skill): cursor, grok, gemini'));
     }
   });
 
@@ -159,6 +194,10 @@ program.parse();
 // Helper Functions
 // ============================================================================
 
+function isRetired(platform: string): boolean {
+  return (RETIRED as readonly string[]).includes(platform);
+}
+
 async function selectPlatform(): Promise<string> {
   const { platform } = await inquirer.prompt([
     {
@@ -167,11 +206,9 @@ async function selectPlatform(): Promise<string> {
       message: 'Select platform:',
       choices: [
         { name: 'OpenCode', value: 'opencode' },
-        { name: 'Cursor', value: 'cursor' },
         { name: 'Codex', value: 'codex' },
         { name: 'Claude Code', value: 'claude-code' },
-        { name: 'Grok', value: 'grok' },
-        { name: 'Gemini', value: 'gemini' },
+        { name: 'Antigravity', value: 'antigravity' },
       ],
     },
   ]);
@@ -183,41 +220,43 @@ async function loadAdapter(platform: string): Promise<void> {
     case 'opencode':
       await import('ai-office-host-opencode');
       break;
-    case 'cursor':
-      await import('ai-office-host-cursor');
-      break;
     case 'codex':
       await import('ai-office-host-codex');
       break;
     case 'claude-code':
       await import('ai-office-host-claudecode');
       break;
-    case 'gemini':
-      await import('ai-office-host-gemini');
-      break;
-    case 'grok':
-      await import('ai-office-host-grok');
-      break;
     case 'antigravity':
       await import('ai-office-host-antigravity');
       break;
     default:
+      if (isRetired(platform)) throw new Error(`${platform}: ${RETIRED_MESSAGE}`);
       throw new Error(`Unsupported platform adapter: ${platform}`);
   }
 }
 
-async function installPlatform(platform: string, targetDir: string): Promise<{ skipped: string[] }> {
+async function installPlatform(
+  platform: string,
+  targetDir: string,
+): Promise<{ skipped: string[]; installedTo?: string }> {
   const fs = await import('node:fs/promises');
   const os = await import('node:os');
   const skipped: string[] = [];
 
+  if (isRetired(platform)) {
+    throw new Error(`${platform}: ${RETIRED_MESSAGE}`);
+  }
+
+  // Antigravity installs the COMPLETE plugin directory (manifest + components).
+  if (platform === 'antigravity') {
+    const installedTo = await installAntigravityPlugin(targetDir);
+    return { skipped, installedTo };
+  }
+
   const configPaths: Record<string, string> = {
     opencode: '~/.config/opencode/plugins/oficina.js',
-    cursor: '~/.cursor/rules/ai-office.mdc',
     codex: '~/.codex/skills/oficina/SKILL.md',
-    'claude-code': '~/.claude/plugins/ai-office/plugin.json',
-    grok: '~/.grok/skills/oficina.md',
-    gemini: '~/.gemini/commands/office.toml',
+    'claude-code': '~/.claude/plugins/ai-office/.claude-plugin/plugin.json',
   };
 
   const configPath = configPaths[platform];
@@ -237,30 +276,55 @@ async function installPlatform(platform: string, targetDir: string): Promise<{ s
     case 'opencode':
       await writeOpenCodeConfig(fullPath);
       break;
-    case 'cursor':
-      await writeCursorConfig(fullPath);
-      break;
     case 'codex':
       await writeCodexConfig(fullPath);
       break;
     case 'claude-code':
       await writeClaudeCodeConfig(fullPath);
       break;
-    case 'grok':
-      await writeGrokConfig(fullPath);
-      break;
-    case 'gemini':
-      await writeGeminiConfig(fullPath);
-      break;
   }
 
-  return { skipped };
+  return { skipped, installedTo: fullPath };
+}
+
+/**
+ * Copies the COMPLETE Antigravity plugin (plugin.json, skills/, rules/, agents/,
+ * hooks.json, scripts/) into the official install location:
+ *   - workspace: <target>/.agents/plugins/ai-office/
+ *   - global:    ~/.gemini/config/plugins/ai-office/  (target "~")
+ */
+async function installAntigravityPlugin(targetDir: string): Promise<string> {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+
+  // Resolve the installed ai-office-host-antigravity package root at runtime.
+  // The package exports only the ESM "import" condition, so resolve via
+  // import.meta.resolve (ESM) -> dist/AntigravityAdapter.js, then two levels up.
+  const entryUrl = import.meta.resolve('ai-office-host-antigravity');
+  const entryPath = fileURLToPath(entryUrl);
+  const pluginRoot = path.resolve(path.dirname(entryPath), '..');
+
+  const isGlobal = targetDir === '~' || targetDir.startsWith('~/');
+  const base = isGlobal
+    ? path.join(os.homedir(), '.gemini', 'config', 'plugins')
+    : path.join(targetDir === '~' ? os.homedir() : targetDir, '.agents', 'plugins');
+  const dest = path.join(base, 'ai-office');
+
+  await fs.mkdir(dest, { recursive: true });
+
+  const items = ['plugin.json', 'skills', 'rules', 'agents', 'hooks.json', 'scripts'];
+  for (const item of items) {
+    const src = path.join(pluginRoot, item);
+    await fs.cp(src, path.join(dest, item), { recursive: true });
+  }
+
+  return dest;
 }
 
 async function writeOpenCodeConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
   const config = `
-// AI-OFFICE OpenCode Plugin Entry
+// AI-OFFICE OpenCode Plugin Entry (SDK: @opencode/plugin v2)
 import {Plugin} from '@opencode/plugin'
 import {OfficeFactory} from 'ai-office-core'
 import {OpenCodeAdapter} from 'ai-office-host-opencode'
@@ -295,22 +359,6 @@ export default Plugin.define({
   await fs.writeFile(filePath, config.trim());
 }
 
-async function writeCursorConfig(filePath: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const mdcContent = `---
-description: AI-OFFICE multi-agent orchestration rule for Cursor
-globs: *
----
-# AI-OFFICE Multi-Agent Protocol
-
-When working on complex tasks:
-1. Initialize the office if not already done: run \`npx ai-office init "<objective>"\`
-2. Coordinate with subagents via the shared table (\`.oficina/\`) and bus messages.
-3. Verify test/lint gates pass before closing tasks: \`npx ai-office gate\`.
-`;
-  await fs.writeFile(filePath, mdcContent.trim());
-}
-
 async function writeCodexConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
   const skillContent = `---
@@ -324,25 +372,30 @@ Coordinate multiple subagents around the shared table:
 - View task mesa: \`npx ai-office mesa\`
 - Claim next card or assist peer: \`npx ai-office next\`
 - Run quality and security gates: \`npx ai-office gate\`
+
+> Plugin surface note: Codex CLI and the ChatGPT desktop app support plugins
+> (skills + MCP servers). The Codex IDE extension does NOT support plugins —
+> use this skill via the CLI/desktop surfaces only.
 `;
   await fs.writeFile(filePath, skillContent.trim());
 }
 
 async function writeClaudeCodeConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
-  const pluginDir = path.dirname(filePath);
-  const commandsDir = path.join(pluginDir, 'commands');
-  const hooksDir = path.join(pluginDir, 'hooks');
+  // filePath = <pluginRoot>/.claude-plugin/plugin.json
+  const manifestDir = path.dirname(filePath); // .claude-plugin
+  const pluginRoot = path.dirname(manifestDir); // ai-office/
+  const commandsDir = path.join(pluginRoot, 'commands');
+  const hooksDir = path.join(pluginRoot, 'hooks');
 
   await fs.mkdir(commandsDir, { recursive: true });
   await fs.mkdir(hooksDir, { recursive: true });
 
+  // Manifest lives at .claude-plugin/plugin.json; version is read at runtime.
   const pluginManifest = {
     name: 'ai-office',
-    version: '5.0.0',
+    version: VERSION,
     description: 'AI-OFFICE native plugin for Claude Code multi-agent coordination',
-    commands: ['./commands/office.md'],
-    hooks: './hooks/hooks.json',
   };
   await fs.writeFile(filePath, JSON.stringify(pluginManifest, null, 2));
 
@@ -354,45 +407,30 @@ npx ai-office run "\$@"
 `;
   await fs.writeFile(path.join(commandsDir, 'office.md'), officeCommand);
 
+  // Official Claude Code hooks.json shape.
   const hooksConfig = {
-    PreToolUse: [
-      {
-        matcher: 'Edit|Write|Bash',
-        command: 'npx ai-office hook scope-check',
-      },
-    ],
-    SubagentStop: [
-      {
-        command: 'npx ai-office hook next',
-      },
-    ],
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: 'Edit|Write|Bash',
+          hooks: [{ type: 'command', command: 'npx ai-office hook scope-check' }],
+        },
+      ],
+      Stop: [
+        {
+          hooks: [{ type: 'command', command: 'npx ai-office hook next' }],
+        },
+      ],
+    },
   };
   await fs.writeFile(path.join(hooksDir, 'hooks.json'), JSON.stringify(hooksConfig, null, 2));
-}
-
-async function writeGrokConfig(filePath: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const skill = `# AI-OFFICE Coordination for Grok
-Run \`npx ai-office run "<prompt>"\` or use \`.oficina/\` table state to coordinate multiple subagents.
-`;
-  await fs.writeFile(filePath, skill);
-}
-
-async function writeGeminiConfig(filePath: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const tomlContent = `[command]
-name = "office"
-description = "Launch AI-OFFICE multi-agent workflow"
-exec = "npx ai-office run"
-`;
-  await fs.writeFile(filePath, tomlContent);
 }
 
 // Hook handlers for Claude Code native plugin
 async function handleHook(type: string, options: { agent?: string; reason?: string }): Promise<void> {
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
-  
+
   // Find the project root (.oficina directory)
   let projectRoot = process.cwd();
   while (projectRoot !== path.parse(projectRoot).root) {
@@ -406,7 +444,7 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
 
   const { OfficeFactory } = await import('ai-office-core');
   const { AdapterFactory, detectPlatform } = await import('ai-office-core/host');
-  
+
   // Load the appropriate adapter
   const platform = detectPlatform() || 'claude-code';
   await loadAdapter(platform);
@@ -440,7 +478,7 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
       // next hook - when a subagent finishes, check if there's work for it
       const agentId = options.agent;
       const _reason = options.reason;
-      
+
       if (!agentId) {
         console.error('Agent ID required for next hook');
         process.exit(1);
@@ -450,7 +488,7 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
       const state = await office.loadState();
       const sessionEntry = Object.entries(state.sessions).find(([_, s]) => s.agentId === agentId);
       const sessionId = sessionEntry?.[0];
-      
+
       if (!sessionId) {
         console.error(`No active session for agent ${agentId}`);
         process.exit(1);
@@ -458,7 +496,7 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
 
       // Auto-coordinate: check for help requests or pending cards
       const result = await office.autoCoordinateAgent(state, agentId);
-      
+
       if (result) {
         // Block the subagent from exiting and give it the new task
         console.log(JSON.stringify({
@@ -481,30 +519,25 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
   }
 }
 
+/**
+ * Platform config carries ONLY session/detection identifiers.
+ * Provider API keys are intentionally NOT propagated or listed here.
+ */
 function getPlatformConfig(platform: string): Record<string, string> {
   const configs: Record<string, Record<string, string>> = {
     opencode: {
       OPENCODE_CONFIG_DIR: process.env.OPENCODE_CONFIG_DIR || '',
       OPENCODE_SESSION_ID: process.env.OPENCODE_SESSION_ID || '',
     },
-    cursor: {
-      CURSOR_TRACE_ID: process.env.CURSOR_TRACE_ID || '',
-      VSCODE_PID: process.env.VSCODE_PID || '',
-    },
     codex: {
       CODEX_SESSION_ID: process.env.CODEX_SESSION_ID || '',
     },
     'claude-code': {
       CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || '',
-      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
     },
-    grok: {
-      GROK_API_KEY: process.env.GROK_API_KEY || '',
-      XAI_API_KEY: process.env.XAI_API_KEY || '',
-    },
-    gemini: {
-      GOOGLE_API_KEY: process.env.GOOGLE_API_KEY || '',
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+    antigravity: {
+      ANTIGRAVITY_SESSION_ID: process.env.ANTIGRAVITY_SESSION_ID || '',
+      ANTIGRAVITY_CLI: process.env.ANTIGRAVITY_CLI || '',
     },
   };
 

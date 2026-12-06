@@ -174,16 +174,7 @@ Decisiones de arquitectura por pilar. Fuente de verdad para la implementación.
 
 ### 6. Memoria episódica
 - `core/memory.ts`: `.oficina/memory.md`, tope 150 líneas, FIFO. Entradas por gate run, por failure pattern (fingerprint) y por outcome agent-vs-factory.
-- El dispatch inyecta 8 líneas resumen en el prompt; el dashboard la lee en `/api/memory`.
-
-### 7. Dashboard v3.2.0
-- Estética Linear/Grafana oscura; monospace para IDs; sin CDNs externos.
-- Header global: Modo (FULL/LITE), estado, tiempo, contadores, Circuit Breaker.
-- Kanban Queued / In Progress / In Review / Done / Blocked con intentos y lease.
-- Live Gates panel PASS/FAIL/RUNNING + stdout desplegable.
-- SSE con cursor (`/api/events`) + reconexión Last-Event-ID; se elimina el fallback demo (desconectado conserva último snapshot con banner stale).
-- Bus inspector filtrable + Roster view + Memory viewer (`/api/memory`).
-- Bind loopback (ya en 3.1.5), prefix-check con separador (3.1.5).
+- El dispatch inyecta 8 líneas resumen en el prompt; la mesa las incluye en el artefacto renderizado.
 
 ### Migraciones de estado
 - `migrateState` tolera estados nuevos/desconocidos sin re-escribir cards.

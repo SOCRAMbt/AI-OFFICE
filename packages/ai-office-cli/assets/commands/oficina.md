@@ -56,7 +56,7 @@ Si ninguna de estas tres aplica, usar Modo Full (4 capas) normalmente.
 
 Comprobá si existe `oficina_plan`. Si existe:
 
-1. `oficina_plan` con el objetivo descompuesto en cards. Si degradaste a Modo Célula, pasá `mode: "lite"`; por defecto el motor auto-evalúa y degrada si corresponde. **Pasá siempre `maxAgents`**: `N` si el usuario usó `--maxagents N`; o el número conservador que elijas tras analizar la tarea (≤ 3) si no hay flag. Si lo omitís, el motor aplica 3.
+1. `oficina_plan` con el objetivo descompuesto en cards. Si degradaste a Modo Célula, pasá `mode: "lite"`; por defecto el motor auto-evalúa y degrada si corresponde. **Tope de workers**: pasá `maxParallelAgents: N` solo si el usuario usó `--max-parallel-agents N` (o el alias deprecado `--maxagents N`); si no hubo flag, omitilo y el motor usa el default fijo de **2** workers simultáneos (coordinador excluido). No fuerces un número distinto al del usuario.
 2. `oficina_dispatch` → **arma el equipo**: resuelve los roles en el catálogo de agency-agents, materializa los agentes y los arranca en paralelo. En Modo Célula: solo 1 Ejecutor + 1 Revisor cruzado. Si no hay match, la factory crea un agente persistente en `.opencode/agents/` y queda en el catálogo vivo.
 3. `oficina_mesa` (view) → mirá quién trabaja en qué.
 4. Corré el ciclo con las tools: `oficina_assign` → trabajo → `oficina_submit` → `oficina_review` → `oficina_evidence` → `oficina_gate`.

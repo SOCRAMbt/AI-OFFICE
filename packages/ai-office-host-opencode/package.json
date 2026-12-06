@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-opencode",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "OpenCode Host Adapter for AI-OFFICE",
   "type": "module",
   "main": "./dist/OpenCodeAdapter.js",
@@ -28,19 +28,18 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.3",
+    "ai-office-core": "^5.0.4",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@opencode-ai/plugin": "^1.19.6"
+    "@opencode/plugin": "^2.3.2"
   },
   "peerDependenciesMeta": {
-    "@opencode-ai/plugin": {
+    "@opencode/plugin": {
       "optional": true
     }
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "^1.19.6",
     "@opencode/plugin": "^2.3.2",
     "@types/node": "^26.6.6",
     "typescript": "^6.0.3",
@@ -50,8 +49,7 @@
     "access": "public"
   },
   "overrides": {
-    "zod": "^4.6.7",
-    "@opencode-ai/plugin": "^1.19.6"
+    "zod": "^4.6.7"
   },
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",

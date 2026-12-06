@@ -53,4 +53,61 @@ describe('CLI E2E (smoke)', () => {
     expect(code).toBe(0)
     expect(stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/)
   })
+
+  it('help lists only the installable platforms', async () => {
+    const { stdout, code } = await cli(['--help'])
+    expect(code).toBe(0)
+    expect(stdout).toContain('opencode')
+    expect(stdout).toContain('claude-code')
+    expect(stdout).toContain('antigravity')
+  })
+
+  it('config --list shows antigravity and notes retired platforms', async () => {
+    const { stdout, code } = await cli(['config', '--list'])
+    expect(code).toBe(0)
+    expect(stdout).toContain('antigravity')
+    expect(stdout).toContain('proof-of-done')
+  })
+
+  it('install --platform antigravity copies the COMPLETE plugin into a temp workspace', async () => {
+    const tmp = await fs.mkdtemp(path.join(packageRoot, '.tmp-agy-'))
+    try {
+      const { code, stdout } = await cli(['install', '--platform', 'antigravity', '--target', tmp, '--json'])
+      expect(code).toBe(0)
+      const dest = path.join(tmp, '.agents', 'plugins', 'ai-office')
+      // Manifest + every component must be present.
+      await expect(fs.access(path.join(dest, 'plugin.json'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'hooks.json'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'skills', 'ai-office', 'SKILL.md'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'rules', 'AGENTS.md'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'agents', 'reviewer.md'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'scripts', 'session_start.mjs'))).resolves.toBeUndefined()
+      await expect(fs.access(path.join(dest, 'scripts', 'verify.mjs'))).resolves.toBeUndefined()
+      // The JSON result reports where it landed.
+      const jsonLine = stdout.trim().split('\n').find((l) => l.startsWith('{'))
+      expect(jsonLine).toBeDefined()
+      expect(JSON.parse(jsonLine!).installedTo).toContain(path.join('.agents', 'plugins', 'ai-office'))
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('install --platform gemini is retired with a clear error', async () => {
+    const { code, stderr } = await cli(['install', '--platform', 'gemini', '--json'])
+    expect(code).toBe(1)
+    expect(stderr).toContain('retirado')
+    expect(stderr).toContain('proof-of-done')
+  })
+
+  it('install --platform cursor is retired with a clear error', async () => {
+    const { code, stderr } = await cli(['install', '--platform', 'cursor', '--json'])
+    expect(code).toBe(1)
+    expect(stderr).toContain('retirado')
+  })
+
+  it('install --platform grok is retired with a clear error', async () => {
+    const { code, stderr } = await cli(['install', '--platform', 'grok', '--json'])
+    expect(code).toBe(1)
+    expect(stderr).toContain('retirado')
+  })
 })

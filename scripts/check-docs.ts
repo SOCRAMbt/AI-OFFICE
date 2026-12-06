@@ -7,6 +7,10 @@
  *     license MIT, engines.node, repository y (para la CLI) bin.
  *   - Ningún manifest público arrastra `workspace:*` (defecto de empaquetado).
  *   - Los workflows de CI/publicación existen y declaran los jobs esperados.
+ *   - Las docs vivas (READMEs, READMEs de paquetes, docs/ sin archive ni
+ *     release-notes ni api) NO arrastran referencias funcionales al panel
+ *     retirado, comandos de paquetes inexistentes (`npx ai-office`) ni
+ *     nombres/versiones viejos (`oficina-opencode`, `v3.x`).
  *
  * Sale con código 1 si algo falta, para que el CI lo trabe.
  */
@@ -28,6 +32,48 @@ const PUBLIC_PKGS = [
   "ai-office-host-opencode",
 ];
 
+// ── Escaneo de referencias prohibidas (puro, testeable) ──────────────────
+//
+// `findForbiddenReferences` recibe la lista de archivos de estado actual y
+// la de docs vivas restantes, ya con su contenido, y devuelve los problemas
+// encontrados. Es puro (sin fs) a propósito: el test lo ejerce con fixtures
+// en memoria y demuestra que FALLA si se reintroduce una referencia vetada.
+
+export const LEVEL_A: Array<[string, RegExp]> = [
+  ["referencia al panel retirado (dashboard)", /dashboard/i],
+  ["API startDashboard", /startDashboard/i],
+  ["comando dashboard:demo", /dashboard:demo/i],
+  ["asset demo-dashboard", /demo-dashboard/i],
+  ["comando inexistente npx ai-office", /\bnpx\s+ai-office(?!-cli)\b/i],
+];
+export const LEVEL_B: Array<[string, RegExp]> = [
+  ["paquete viejo oficina-opencode", /oficina-opencode/i],
+  ["versión vieja v3.x del producto", /\bv3\.\d/i],
+  ["versión vieja v2.x del producto", /\bv2\.\d/i],
+];
+
+export type DocInput = { rel: string; content: string };
+
+export function findForbiddenReferences(
+  currentState: DocInput[],
+  otherLive: DocInput[],
+): string[] {
+  const currentSet = new Set(currentState.map((d) => d.rel));
+  const all = [...currentState, ...otherLive];
+  const found: string[] = [];
+  for (const { rel, content } of all) {
+    const rules = currentSet.has(rel) ? [...LEVEL_A, ...LEVEL_B] : LEVEL_A;
+    content.split(/\r?\n/).forEach((line, i) => {
+      for (const [label, re] of rules) {
+        if (re.test(line)) {
+          found.push(`${rel}:${i + 1}: ${label} → "${line.trim().slice(0, 80)}"`);
+        }
+      }
+    });
+  }
+  return found;
+}
+
 const problems: string[] = [];
 const ok = (m: string) => console.log(`  ok  ${m}`);
 const bad = (m: string) => {
@@ -43,6 +89,7 @@ function read(rel: string): string | undefined {
   }
 }
 
+function main() {
 // 1. READMEs raíz.
 for (const rel of ["README.md", "README.es.md"]) {
   const c = read(rel);
@@ -113,9 +160,67 @@ else {
   ok("publish.yml revisado");
 }
 
+// 4. Docs vivas: sin referencias funcionales al panel retirado ni a paquetes
+//    o versiones viejas. Se excluyen a propósito los registros históricos
+//    (docs/archive/**, docs/release-notes/**, docs/api/**) y los changelogs:
+//    ahí la historia es correcta y no debe reescribirse.
+//
+//    La lógica vive en `findForbiddenReferences` (arriba), pura y testeable.
+const pkgReadmes = PUBLIC_PKGS.map((p) => `packages/${p}/README.md`);
+const CURRENT_STATE_DOCS: string[] = [
+  "README.md",
+  "README.es.md",
+  "AGENTS.md",
+  "docs/QUE-ES.md",
+  "docs/index.html",
+  "docs/GOOD-FIRST-ISSUES.md",
+  ...pkgReadmes,
+];
+const currentStateSet = new Set(CURRENT_STATE_DOCS);
+
+// docs/ vivas: todo .md/.html salvo archive, release-notes y api.
+function walkDocs(dir: string, acc: string[] = []): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(path.join(projectRoot, dir), { withFileTypes: true });
+  } catch {
+    return acc;
+  }
+  for (const e of entries) {
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) {
+      if (["archive", "release-notes", "api"].includes(e.name)) continue;
+      walkDocs(rel, acc);
+    } else if (/\.(md|html)$/.test(e.name)) {
+      acc.push(rel);
+    }
+  }
+  return acc;
+}
+
+const currentStateDocs: DocInput[] = [];
+const otherLiveDocs: DocInput[] = [];
+const liveDocs = new Set<string>([...CURRENT_STATE_DOCS, ...walkDocs("docs")]);
+for (const rel of liveDocs) {
+  const c = read(rel);
+  if (c === undefined) continue; // la existencia se valida en los pasos previos
+  const entry = { rel, content: c };
+  (currentStateSet.has(rel) ? currentStateDocs : otherLiveDocs).push(entry);
+}
+for (const problem of findForbiddenReferences(currentStateDocs, otherLiveDocs)) {
+  bad(problem);
+}
+ok(`docs vivas revisadas (${liveDocs.size} archivos, ${LEVEL_A.length + LEVEL_B.length} reglas)`);
+
 console.log("");
 if (problems.length > 0) {
   console.error(`docs:check FALLÓ (${problems.length} problema/s).`);
   process.exit(1);
 }
 console.log("docs:check OK.");
+}
+
+// Solo corre como CLI; importarlo (p. ej. desde el test) no dispara el escaneo.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

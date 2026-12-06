@@ -233,7 +233,7 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           mode: args.mode,
           maxParallelAgents: args.maxParallelAgents ?? args.maxAgents,
         })
-        const active = Object.values(updated.sessions).filter((s) => s.cardId != null).length
+        const active = off.countActiveWorkers(updated)
         const cap = updated.maxParallelAgents ?? 2
         const lines = [
           `Plan guardado. ${updated.order.length} cards en la corrida.`,
@@ -949,16 +949,16 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
         await off.init()
         const state = await off.loadState()
         const cap = state.maxParallelAgents ?? state.maxAgents ?? 2
-        const activeWorkers = Object.values(state.sessions).filter((s) => s.cardId != null).length
-        const remaining = Math.max(0, cap - activeWorkers)
-        const effectiveMaxAgents = Math.min(
-          args.maxAgents,
-          off.limits.maxConcurrentAgents,
-          remaining,
+        // Reserva atómica bajo lock: cuenta workers activos (bindings + reservas
+        // en vuelo) contra el tope. Ningún dispatch concurrente supera el cap.
+        const granted = await off.reserveWorkerSlots(
+          Math.min(args.maxAgents, off.limits.maxConcurrentAgents),
         )
+        const activeWorkers = off.countActiveWorkers(state)
+        const effectiveMaxAgents = granted
         const capNote =
-          effectiveMaxAgents < args.maxAgents
-            ? `Tope --max-parallel-agents aplicado: ${String(effectiveMaxAgents)} ` +
+          granted < args.maxAgents
+            ? `Tope --max-parallel-agents aplicado: ${String(granted)} ` +
               `(pediste ${String(args.maxAgents)}; activos ${activeWorkers}/${cap}, coordinador excluido)`
             : null
         const catalog = await off.catalog()
@@ -969,6 +969,7 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
         // de que el campo existiera (backward compat).
         const callerCanDelegate = caller?.canDelegate ?? ["integrator", "commander", "architect"].includes(caller?.role ?? "")
         if (!caller || !callerCanDelegate) {
+          await off.commitReservations()
           return { title: "No autorizado", output: "Solo agentes con canDelegate (integrator/commander) pueden despachar el equipo." }
         }
 
@@ -992,8 +993,9 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           const postDispatch = await off.loadState()
           const postRoster = await off.loadRoster(postDispatch.runId)
           const dispatchedKeys = new Set(result.dispatched.map((a) => `${a.agentId}:${a.cardId}`))
-          // Reserva central: no revivir por encima del tope de workers activos.
-          let activeCount = Object.values(postDispatch.sessions).filter((s) => s.cardId != null).length
+          // Reserva central: no revivir por encima del tope de workers activos
+          // (bindings + reservas en vuelo del dispatch actual).
+          let activeCount = off.countActiveWorkers(postDispatch)
           for (const cardId of postDispatch.order) {
             if (activeCount >= cap) {
               reviveFailed.push(`${cardId} (sin slot: ${activeCount}/${cap})`)
@@ -1065,6 +1067,9 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
             else spawnFailed.push(agent.agentName)
           }
         }
+        // Confirma las reservas: las sesiones reales quedan en `sessions`; las
+        // que fallaron liberan su slot. A partir de acá sólo los bindings cuentan.
+        await off.commitReservations()
 
         const lines: string[] = [
           `**Equipo despachado:** ${result.dispatched.length} agentes (${result.dispatched.filter((a) => !a.isPeer).length} con card, ${result.dispatched.filter((a) => a.isPeer).length} como pares libres)`,

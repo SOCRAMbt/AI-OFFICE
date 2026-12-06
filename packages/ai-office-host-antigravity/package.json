@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-antigravity",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "description": "Google Antigravity host adapter for AI-OFFICE (native plugin + agy CLI orchestration, no model API)",
   "type": "module",
   "main": "./dist/AntigravityAdapter.js",
@@ -12,7 +12,8 @@
     "skills",
     "rules",
     "agents",
-    "hooks.json"
+    "hooks.json",
+    "scripts"
   ],
   "types": "./dist/AntigravityAdapter.d.ts",
   "exports": {
@@ -29,7 +30,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.3",
+    "ai-office-core": "^5.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

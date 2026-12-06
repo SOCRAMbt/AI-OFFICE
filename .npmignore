@@ -43,7 +43,6 @@ skills/
 .oficina/
 .opencode/
 .oficina-demo/
-dashboard/shots/
 docs/archive/
 .agents/
 .hermes/
@@ -57,7 +56,6 @@ benchmarks/
 # Agents & commands (internal)
 agents/
 commands/
-dashboard/
 
 # Design & misc docs
 DESIGN.md

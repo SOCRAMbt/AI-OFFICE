@@ -4,16 +4,16 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI-OFFICE — la oficina de agentes para OpenCode | Multi-agente durable: gates y evidencia, no promesas</title>
-<meta name="description" content="AI-OFFICE (oficina-opencode) corre corridas multi-agente durables en OpenCode: dispatch desde un roster de 250+ roles, bus de mensajes en disco, leases, quality gates que no se omite y evidencia por criterio. MIT, open source." />
-<meta name="keywords" content="opencode, oficina-opencode, multi-agent, agent orchestration, ai agents, developer tools, opencode plugin" />
+<meta name="description" content="AI-OFFICE (ai-office-cli) corre corridas multi-agente durables en OpenCode, Claude Code, Codex y Antigravity: dispatch desde un roster de 250+ roles, bus de mensajes en disco, leases, quality gates que no se omite y evidencia por criterio. MIT, open source." />
+<meta name="keywords" content="opencode, ai-office-cli, multi-agent, agent orchestration, ai agents, developer tools, opencode plugin, claude code, codex, antigravity" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="AI-OFFICE — la oficina de agentes para OpenCode" />
-<meta property="og:description" content="El trabajo no se detiene cuando el modelo dice terminé — se detiene cuando las gates y la evidencia por criterio lo dicen. MIT · open source · npm install -g oficina-opencode" />
+<meta property="og:description" content="El trabajo no se detiene cuando el modelo dice terminé — se detiene cuando las gates y la evidencia por criterio lo dicen. MIT · open source · npx ai-office-cli install" />
 <meta property="og:image" content="https://socrambt.github.io/AI-OFFICE/assets/social-preview.png" />
 <meta property="og:url" content="https://socrambt.github.io/AI-OFFICE/" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="AI-OFFICE — la oficina de agentes para OpenCode" />
-<meta name="twitter:description" content="Multi-agente durable: gates no omitibles + evidencia verificable. npm install -g oficina-opencode" />
+<meta name="twitter:description" content="Multi-agente durable: gates no omitibles + evidencia verificable. npx ai-office-cli install" />
 <meta name="twitter:image" content="https://socrambt.github.io/AI-OFFICE/assets/social-preview.png" />
 <link rel="icon" type="image/svg+xml" href="assets/banner.svg" />
 <style>
@@ -71,11 +71,6 @@
   .feature h4 { font-size: 15.5px; }
   .feature p { color: var(--dim); font-size: 13.5px; margin-top: 6px; }
 
-  /* demo image */
-  .demo-frame { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
-  .demo-frame img { display: block; width: 100%; }
-  .demo-caption { text-align: center; color: var(--dim); font-size: 13.5px; margin-top: 12px; }
-
   /* faq-ish */
   .rows { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
   .row { padding: 18px 22px; background: var(--panel); }
@@ -94,7 +89,6 @@
   <div class="container">
     <div class="logo">AI-<span>OFFICE</span></div>
     <ul>
-      <li><a href="#demo">Demo</a></li>
       <li><a href="#como-funciona">Cómo funciona</a></li>
       <li><a href="#docs">Docs</a></li>
       <li><a href="https://github.com/SOCRAMbt/AI-OFFICE/issues/new/choose">Feedback</a></li>
@@ -105,14 +99,14 @@
 
 <header>
   <div class="container">
-    <div class="badge-pill">● v3.3.1 · MIT · npm: oficina-opencode</div>
+    <div class="badge-pill">● v5.0.x · MIT · npm: ai-office-cli</div>
     <h1>Un <em>equipo de agentes de IA</em> que termina el trabajo —<br/>no cuando el modelo dice “terminé”,<br/>sino cuando las <em>gates y la evidencia</em> lo dicen.</h1>
-    <p class="lede">AI-OFFICE ejecuta corridas multi-agente durables dentro de <b>OpenCode</b>: dispatch desde un roster de <b>258 roles</b>, bus de mensajes en disco, leases, e invariantes duros: <b>nada entra a DONE sin gates + evidencia por criterio</b>.</p>
+    <p class="lede">AI-OFFICE ejecuta corridas multi-agente durables dentro de <b>OpenCode</b>, <b>Claude Code</b>, <b>Codex</b> y <b>Antigravity</b>: dispatch desde un roster de <b>258 roles</b>, bus de mensajes en disco, leases, e invariantes duros: <b>nada entra a DONE sin gates + evidencia por criterio</b>.</p>
     <div class="cta">
       <a class="btn btn-primary" href="https://github.com/SOCRAMbt/AI-OFFICE">⭐ Star en GitHub</a>
       <a class="btn btn-ghost" href="https://github.com/SOCRAMbt/AI-OFFICE/releases">Ver releases</a>
     </div>
-    <div class="cmd"><span>$</span> npm install -g oficina-opencode &amp;&amp; oficina install --target ~/.config/opencode</div>
+    <div class="cmd"><span>$</span> npx ai-office-cli install</div>
   </div>
 </header>
 
@@ -136,20 +130,11 @@
       <div class="step"><div class="n">PASO 03</div><h3>Se detiene con evidencia</h3><p>Cada card corre sus gates (build, tests, secretos) y exige evidencia por criterio. Nada cierra por palabrería del modelo — la evidencia queda en <code>.oficina/</code>.</p></div>
     </div>
     <div class="features">
-      <div class="feature"><h4>Mesa en vivo</h4><p>El tablero muestra EXACTAMENTE los agentes despachados: 0 es 0, 3 es 3. SSE, sin refresco manual.</p></div>
+      <div class="feature"><h4>Mesa de agentes</h4><p>El tablero muestra EXACTAMENTE los agentes despachados: 0 es 0, 3 es 3. Se renderiza como artefacto en <code>.oficina/</code>.</p></div>
       <div class="feature"><h4>Bus en disco</h4><p>Los agentes se preguntan y se responden (<code>HELP_REQUEST</code>/<code>HELP_ACCEPT</code>) sin perder el hilo en el contexto.</p></div>
       <div class="feature"><h4>Gates no omitibles</h4><p>Build, typecheck, lint, tests y secretos corren de verdad — un sandbox interno escanea credenciales y redirige salida.</p></div>
       <div class="feature"><h4>Checkpoints y resume</h4><p>Si se corta la corrida, <code>state.json</code> + artefactos + leases están en disco. No hay que empezar de cero.</p></div>
     </div>
-  </div>
-</section>
-
-<section id="demo" style="background:var(--panel); border-top:1px solid var(--line); border-bottom:1px solid var(--line)">
-  <div class="container">
-    <h2>La mesa, en vivo</h2>
-    <p class="sub">Screenshot real del dashboard (datos sintéticos de ejemplo — <code>npm run dashboard:demo</code>). Tu corrida se ve igual, con tus agentes y tu bus.</p>
-    <div class="demo-frame"><img src="assets/demo-dashboard.png" alt="AI-OFFICE dashboard: 5 agentes trabajando en una corrida full, mesa oval con nombres y roles, bus de mensajes a la derecha y Kanban con las cards Backlog/In Progress/Review/Done/Blocked" /></div>
-    <p class="demo-caption">Agentes reales (aquí: Comandante, Arquitecto, Implementador, Reviewer, Integrador) · messages reales · gates rojos/verdes visibles.</p>
   </div>
 </section>
 
@@ -168,7 +153,7 @@
 
 <div class="container">
   <footer>
-    <span><strong>AI-OFFICE</strong> · MIT · <a href="https://github.com/SOCRAMbt/AI-OFFICE">github.com/SOCRAMbt/AI-OFFICE</a> · <a href="https://www.npmjs.com/package/oficina-opencode">npm</a></span>
+    <span><strong>AI-OFFICE</strong> · MIT · <a href="https://github.com/SOCRAMbt/AI-OFFICE">github.com/SOCRAMbt/AI-OFFICE</a> · <a href="https://www.npmjs.com/package/ai-office-cli">npm</a></span>
     <span><a href="https://github.com/SOCRAMbt/AI-OFFICE/issues/1">IA Visit Log</a> · <a href="https://github.com/SOCRAMbt/AI-OFFICE/blob/main/docs/PROMOCION.md">cómo crece este proyecto</a></span>
   </footer>
 </div>

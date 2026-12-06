@@ -20,7 +20,7 @@ Hi HN! I'm Marcos, solo dev from Argentina.
 
 **Token cost:** ~3x more tokens than a single agent. Honest about that. The tradeoff is correctness vs. cost.
 
-**What's missing:** Claude Code / Codex support is partial (skill version only). Dashboard needs polish. The benchmark needs more tasks.
+**What's missing:** Claude Code / Codex / Antigravity support is partial (skill version only). The benchmark needs more tasks.
 
 **Feedback I'm looking for:** Would you use this? What's the biggest blocker? Is the "proof of done" concept compelling or just overhead?
 
