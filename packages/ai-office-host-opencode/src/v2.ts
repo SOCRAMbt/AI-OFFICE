@@ -1,11 +1,13 @@
 /**
  * OpenCode Plugin Entry Point - v2
  *
- * This is the entry point that OpenCode's plugin loader expects.
- * It exports the plugin factory that receives the OpenCode context (ctx)
- * and returns the plugin definition with hooks.
+ * Entry point that OpenCode's plugin loader imports (via
+ * ~/.config/opencode/plugins/oficina.js). Exposes the 16 oficina_* tools
+ * by registering them on the OpenCode tool API, plus scope-guard and
+ * context hooks.
  */
 
+import { OfficeFactory } from 'ai-office-core';
 import { OpenCodeAdapter, type PluginContext } from './OpenCodeAdapter.js';
 
 /** Minimal Plugin interface compatible with OpenCode */
@@ -17,23 +19,33 @@ interface Plugin {
 }
 
 /**
- * Creates the OpenCode plugin for AI-OFFICE
+ * Creates the OpenCode plugin for AI-OFFICE.
  */
 function createOficinaPlugin(): Plugin {
   let adapter: OpenCodeAdapter | null = null;
 
   return {
     name: 'ai-office',
-    version: '5.0.1',
+    version: '5.0.2',
     async setup(ctx: PluginContext) {
+      const cwd = ctx.location?.directory ?? process.cwd();
+
       adapter = new OpenCodeAdapter();
-      // Initialize with project root from context
       await adapter.initialize({
-        projectRoot: ctx.location?.directory ?? process.cwd(),
-        platformConfig: ctx.options ?? {},
+        projectRoot: cwd,
+        platformConfig: (ctx.options as Record<string, unknown>) ?? {},
       });
-      // Set the OpenCode plugin context
       adapter.setContext(ctx);
+
+      const factory = new OfficeFactory({ host: adapter });
+      adapter.setOfficeFactory(factory);
+
+      const office = factory.getPrimary(cwd);
+      await office.init();
+
+      await adapter.registerTools(office);
+      await adapter.registerScopeGuardHooks();
+      await adapter.registerContextHooks();
     },
     async teardown() {
       if (adapter) {
