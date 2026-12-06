@@ -1,8 +1,12 @@
 /**
- * ClaudeCodeAdapter - HostAdapter implementation for Claude Code
+ * ClaudeCodeAdapter - HostAdapter implementation for Claude Code.
  *
- * Implements the universal HostAdapter interface using Anthropic SDK
- * with beta.messages.create and tool definitions.
+ * AI-OFFICE orchestrates the HOST, not a model API. This adapter drives the
+ * native `claude` CLI (headless `-p` print mode) and ships a native Claude Code
+ * plugin (`.claude-plugin/plugin.json` + skills/agents/commands/hooks).
+ *
+ * There is NO model SDK and NO API key here: authentication and model selection
+ * belong to Claude Code itself. The provider/model is chosen by the host.
  */
 
 import type {
@@ -20,41 +24,29 @@ import type {
   InitConfig,
   ExecResult,
 } from 'ai-office-core/host';
-import { Anthropic } from '@anthropic-ai/sdk';
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
 // ============================================================================
 // Type Definitions
 // ============================================================================
 
-/** Tool call representation */
-interface ToolCall {
-  name: string;
-  input: Record<string, unknown>;
-  output?: unknown;
-  success: boolean;
-  error?: string;
-}
+type Usage = { input: number; output: number; total: number };
 
-/** Anthropic message param */
-interface AnthropicMessage {
-  role: 'user' | 'assistant';
-  content: string | Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }>;
-}
-
-/** Tool definition for Anthropic */
-interface AnthropicTool {
-  name: string;
-  description: string;
-  input_schema: Record<string, unknown>;
-}
-
-/** Session state */
 interface ClaudeCodeSessionState {
-  messages: AnthropicMessage[];
   sessionId: string;
   cwd: string;
   model?: ModelConfig;
-  tools: Map<string, AnthropicTool>;
+  process: ChildProcess | null;
+  lastResult: string;
+  lastUsage: Usage;
+}
+
+/** Shape of `claude -p --output-format json` output (best-effort parse). */
+interface ClaudeJsonResult {
+  result?: string;
+  usage?: { input_tokens?: number; output_tokens?: number };
 }
 
 // ============================================================================
@@ -62,32 +54,15 @@ interface ClaudeCodeSessionState {
 // ============================================================================
 
 export class ClaudeCodeAdapter implements HostAdapter {
-  private client: Anthropic | null = null;
-  private modelConfig: ModelConfig = {
-    id: 'claude-3-5-sonnet-20241022',
-    provider: 'anthropic',
-  };
-  private initialized = false;
   private sessions = new Map<string, ClaudeCodeSessionState>();
+  private modelConfig: ModelConfig = { id: 'sonnet', provider: 'anthropic' };
+  private initialized = false;
   private cwd: string = process.cwd();
 
-  /** Initialize with Anthropic API key */
+  /** Initialize. No API key: Claude Code handles auth and model selection. */
   async initialize(config: InitConfig): Promise<void> {
     this.cwd = config.projectRoot;
-    const apiKey = config.platformConfig?.['ANTHROPIC_API_KEY'] || process.env.ANTHROPIC_API_KEY;
-
-    if (!apiKey) {
-      console.warn('[ClaudeCodeAdapter] No ANTHROPIC_API_KEY provided. Adapter will not function without it.');
-    } else {
-      this.client = new Anthropic(apiKey);
-    }
-
     this.initialized = true;
-  }
-
-  /** Set Anthropic client (for testing) */
-  setClient(client: Anthropic): void {
-    this.client = client;
   }
 
   // ---------------------------------------------------------------------------
@@ -97,16 +72,14 @@ export class ClaudeCodeAdapter implements HostAdapter {
   async createSession(config: SessionConfig): Promise<Session> {
     const sessionId = `claude-code-session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const model = config.model || this.modelConfig;
-
-    const sessionState: ClaudeCodeSessionState = {
-      messages: [],
+    this.sessions.set(sessionId, {
       sessionId,
       cwd: config.cwd || this.cwd,
       model,
-      tools: new Map(),
-    };
-    this.sessions.set(sessionId, sessionState);
-
+      process: null,
+      lastResult: '',
+      lastUsage: { input: 0, output: 0, total: 0 },
+    });
     return {
       id: sessionId,
       parentID: config.parentID,
@@ -119,68 +92,61 @@ export class ClaudeCodeAdapter implements HostAdapter {
   }
 
   async promptSession(sessionId: string, prompt: string, options?: PromptOptions): Promise<SessionResult> {
-    if (!this.client) throw new Error('ClaudeCodeAdapter not initialized with Anthropic client');
     const session = this.sessions.get(sessionId);
-    if (!session) {
-      throw new Error(`Session ${sessionId} not found`);
-    }
+    if (!session) throw new Error(`Session ${sessionId} not found`);
+    if (session.process) throw new Error(`Session ${sessionId} already has a running Claude Code task`);
+    return this.runClaude(session, prompt, options);
+  }
 
+  /**
+   * Drives the native `claude` CLI in headless print mode.
+   * `claude -p <prompt> --output-format json [--model <id>]`.
+   */
+  private async runClaude(session: ClaudeCodeSessionState, prompt: string, options?: PromptOptions): Promise<SessionResult> {
+    const args = ['-p', prompt, '--output-format', 'json'];
+    const model = session.model?.id || this.modelConfig.id;
+    if (model) args.push('--model', model);
+    if (options?.systemPrompt) args.push('--append-system-prompt', options.systemPrompt);
+
+    const child = spawn('claude', args, { cwd: session.cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    session.process = child;
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); });
+    child.stderr?.on('data', (data: Buffer) => { stderr += data.toString(); });
     try {
-      session.messages.push({ role: 'user', content: prompt });
-
-      const tools = this.getAvailableTools().map(t => ({
-        name: t.name,
-        description: t.description,
-        input_schema: {
-          type: 'object' as const,
-          properties: t.inputSchema as Record<string, unknown>,
-        },
-      }));
-
-      const response = await this.client.messages.create({
-        model: options?.systemPrompt ? this.modelConfig.id : this.modelConfig.id,
-        max_tokens: options?.maxTokens || 4096,
-        temperature: options?.temperature ?? 0.7,
-        system: options?.systemPrompt,
-        messages: session.messages,
-        tools: tools.length > 0 ? tools : undefined,
-      });
-
-      let responseText = '';
-      const toolCalls: ToolCall[] = [];
-
-      for (const content of response.content) {
-        if (content.type === 'text') {
-          responseText += content.text;
-        } else if (content.type === 'tool_use') {
-          toolCalls.push({
-            name: content.name,
-            input: content.input as Record<string, unknown>,
-            success: true,
-          });
-        }
+      const [exitCode] = await Promise.race([
+        once(child, 'close'),
+        once(child, 'error').then(([error]) => { throw error; }),
+      ]);
+      const parsed = this.parseResult(stdout);
+      session.lastResult = parsed.text || stdout.trim();
+      session.lastUsage = parsed.usage;
+      if (exitCode !== 0) {
+        return { text: session.lastResult, status: 'failed', error: stderr || `claude exited with code ${exitCode}`, usage: session.lastUsage };
       }
-
-      session.messages.push({ role: 'assistant', content: responseText });
-
-      return {
-        text: responseText,
-        toolCalls,
-        status: 'active',
-        usage: {
-          input: response.usage?.input_tokens || 0,
-          output: response.usage?.output_tokens || 0,
-          total: (response.usage?.input_tokens || 0) + (response.usage?.output_tokens || 0),
-        },
-      };
-    } catch (error) {
-      return {
-        text: '',
-        status: 'failed',
-        error: String(error),
-        usage: { input: 0, output: 0, total: 0 },
-      };
+      return { text: session.lastResult, status: 'active', usage: session.lastUsage };
+    } finally {
+      session.process = null;
     }
+  }
+
+  /** Parses `claude --output-format json`; falls back to raw text. */
+  private parseResult(output: string): { text: string; usage: Usage } {
+    const usage: Usage = { input: 0, output: 0, total: 0 };
+    const trimmed = output.trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed) as ClaudeJsonResult;
+        usage.input = parsed.usage?.input_tokens || 0;
+        usage.output = parsed.usage?.output_tokens || 0;
+        usage.total = usage.input + usage.output;
+        return { text: parsed.result || '', usage };
+      } catch {
+        /* not JSON: fall through to raw text */
+      }
+    }
+    return { text: trimmed, usage };
   }
 
   // ---------------------------------------------------------------------------
@@ -200,7 +166,6 @@ export class ClaudeCodeAdapter implements HostAdapter {
   }
 
   async checkScope(path: string, _operation: 'read' | 'write' | 'exec'): Promise<ScopeResult> {
-    // Check for sensitive files
     const sensitivePatterns = [
       /\.env$/,
       /\.env\./,
@@ -211,11 +176,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
       /\.pem$/,
       /\.key$/,
     ];
-
-    if (sensitivePatterns.some(p => p.test(path))) {
+    if (sensitivePatterns.some((p) => p.test(path))) {
       return { allowed: false, reason: 'Sensitive file', kind: 'sensitive_file' };
     }
-
     return { allowed: true };
   }
 
@@ -224,48 +187,32 @@ export class ClaudeCodeAdapter implements HostAdapter {
   // ---------------------------------------------------------------------------
 
   async spawnSubagent(config: SubagentConfig): Promise<Subagent> {
-    if (!this.client) throw new Error('ClaudeCodeAdapter not initialized');
-
     const subagentId = `claude-code-subagent-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-    // Create a new session state for the subagent
-    const subagentSession: ClaudeCodeSessionState = {
-      messages: [],
+    this.sessions.set(subagentId, {
       sessionId: subagentId,
       cwd: config.cwd || this.cwd,
       model: config.model || this.modelConfig,
-      tools: new Map(),
-    };
-
-    if (config.prompt) {
-      subagentSession.messages.push({ role: 'user', content: config.prompt });
-    }
-
-    this.sessions.set(subagentId, subagentSession);
-
-    return {
-      sessionId: subagentId,
-      name: config.name,
-      status: 'starting',
-      createdAt: new Date().toISOString(),
-    };
+      process: null,
+      lastResult: '',
+      lastUsage: { input: 0, output: 0, total: 0 },
+    });
+    if (config.prompt) await this.promptSession(subagentId, config.prompt);
+    return { sessionId: subagentId, name: config.name, status: 'starting', createdAt: new Date().toISOString() };
   }
 
   async getSubagentResult(subagentId: string): Promise<SubagentResult> {
     const sub = this.sessions.get(subagentId);
-    const lastMsg = sub?.messages.filter(m => m.role === 'assistant').pop();
-    const resultText = typeof lastMsg?.content === 'string' ? lastMsg.content : '';
     return {
       sessionId: subagentId,
-      result: resultText,
-      success: true,
+      result: sub?.lastResult || '',
+      success: Boolean(sub),
       completedAt: new Date().toISOString(),
-      usage: { input: 0, output: 0, total: 0 },
+      usage: sub?.lastUsage || { input: 0, output: 0, total: 0 },
     };
   }
 
   // ---------------------------------------------------------------------------
-  // Model Management
+  // Model Management (host-selected; passed through to the CLI)
   // ---------------------------------------------------------------------------
 
   getModel(): ModelConfig {
@@ -281,7 +228,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   // ---------------------------------------------------------------------------
 
   async shutdown(): Promise<void> {
-    this.client = null;
+    for (const session of this.sessions.values()) session.process?.kill();
     this.sessions.clear();
     this.initialized = false;
   }
@@ -292,93 +239,35 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   async readFile(filePath: string): Promise<string> {
     const fs = await import('node:fs/promises');
-    const fullPath = await this.resolveSafePath(filePath);
-    return fs.readFile(fullPath, 'utf-8');
+    return fs.readFile(await this.resolveSafePath(filePath), 'utf-8');
   }
 
   async writeFile(filePath: string, content: string): Promise<void> {
     const fs = await import('node:fs/promises');
-    const fullPath = await this.resolveSafePath(filePath);
-    await fs.writeFile(fullPath, content, 'utf-8');
+    await fs.writeFile(await this.resolveSafePath(filePath), content, 'utf-8');
   }
 
   private async resolveSafePath(input: string): Promise<string> {
     const pathMod = await import('node:path');
-    const fs = await import('node:fs/promises');
-    if (typeof input !== 'string' || input.length === 0) {
-      throw new Error('Invalid path: path must be a non-empty string');
-    }
-    if (input.includes('\0')) {
-      throw new Error('Invalid path: NUL byte detected');
-    }
+    if (typeof input !== 'string' || input.length === 0) throw new Error('Invalid path: path must be a non-empty string');
+    if (input.includes('\0')) throw new Error('Invalid path: NUL byte detected');
     const root = pathMod.resolve(this.cwd);
-    const candidate = pathMod.isAbsolute(input)
-      ? pathMod.resolve(input)
-      : pathMod.resolve(root, input);
+    const candidate = pathMod.isAbsolute(input) ? pathMod.resolve(input) : pathMod.resolve(root, input);
     const relative = pathMod.relative(root, candidate);
     if (relative === '..' || relative.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relative)) {
       throw new Error('Path traversal detected: path resolves outside project root');
-    }
-    let rootReal = root;
-    try { rootReal = await fs.realpath(root); } catch { /* keep lexical root */ }
-    try {
-      const real = await fs.realpath(candidate);
-      const relReal = pathMod.relative(rootReal, real);
-      if (relReal === '..' || relReal.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relReal)) {
-        throw new Error('Path traversal detected: symlink escapes project root');
-      }
-    } catch {
-      const parent = pathMod.dirname(candidate);
-      try {
-        const parentReal = await fs.realpath(parent);
-        const relParent = pathMod.relative(rootReal, parentReal);
-        if (relParent === '..' || relParent.startsWith('..' + pathMod.sep) || pathMod.isAbsolute(relParent)) {
-          throw new Error('Path traversal detected: symlink escapes project root');
-        }
-      } catch {
-        // parent may not exist yet; lexical check already passed
-      }
     }
     return candidate;
   }
 
   async execCommand(cmd: string, args: string[]): Promise<ExecResult> {
-    const { spawn } = await import('node:child_process');
-    const { once } = await import('node:events');
-
-    return new Promise((resolve) => {
-      const child = spawn(cmd, args, {
-        cwd: this.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,
-      });
-
-      let stdout = '';
-      let stderr = '';
-
-      child.stdout?.on('data', (data) => { stdout += data.toString(); });
-      child.stderr?.on('data', (data) => { stderr += data.toString(); });
-
-      once(child, 'close').then((args: unknown[]) => {
-        const exitCode = (args[0] as number) ?? 1;
-        resolve({
-          exitCode,
-          stdout,
-          stderr,
-          timedOut: false,
-        });
-      });
-
-      once(child, 'error').then((args: unknown[]) => {
-        const error = args[0] as Error | undefined;
-        resolve({
-          exitCode: 1,
-          stdout,
-          stderr: stderr + (error?.message ?? String(error)),
-          timedOut: false,
-        });
-      });
-    });
+    const child = spawn(cmd, args, { cwd: this.cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); });
+    child.stderr?.on('data', (data: Buffer) => { stderr += data.toString(); });
+    const [exitCode] = await once(child, 'close');
+    return { exitCode: typeof exitCode === 'number' ? exitCode : 1, stdout, stderr, timedOut: false };
   }
 }
 
@@ -386,14 +275,14 @@ export class ClaudeCodeAdapter implements HostAdapter {
 // Factory Function for Registration
 // ============================================================================
 
-/** Creates a ClaudeCodeAdapter instance */
+/** Creates a ClaudeCodeAdapter instance. */
 export async function createClaudeCodeAdapter(config: InitConfig): Promise<ClaudeCodeAdapter> {
   const adapter = new ClaudeCodeAdapter();
   await adapter.initialize(config);
   return adapter;
 }
 
-// Auto-register when this module is loaded
+// Auto-register when this module is loaded.
 import { registerAdapter } from 'ai-office-core';
 registerAdapter('claude-code', createClaudeCodeAdapter, false);
 

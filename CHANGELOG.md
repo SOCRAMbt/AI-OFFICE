@@ -1,4 +1,33 @@
 
+## [5.0.3] - 2026-12-05
+
+### Fixed
+- **Empaquetado**: los manifests públicos ya no arrastran `workspace:*`. Las
+  dependencias internas usan semver resolubles (`^5.0.3`), de modo que el
+  tarball publicado instala sin `EUNSUPPORTEDPROTOCOL` (defecto de
+  `ai-office-host-opencode@5.0.2`).
+- **Lockfile** regenerado desde cero: sin workspaces fantasma
+  (`ai-office-protocol`, `ai-office-runtime`, `plugins/*`), sin el paquete
+  inexistente `ai-office-mcp` y sin cifras obsoletas (`4.1.0`).
+- **Nuevo host nativo** `ai-office-host-antigravity` (plugin + skills/rules/
+  agents/hooks, CLI `agy`).
+
+### Changed
+- Cada paquete público declara `license: MIT`, `engines.node >=22`,
+  `repository`, `homepage`, `bugs` y `files` coherentes (incluye `LICENSE`).
+- `publish.yml` enumera los workspaces públicos en una matriz y publica cada
+  uno con provenance OIDC; **no** publica desde la raíz (`private: true`).
+- `ci.yml` prueba la release con `npm pack --dry-run` por paquete y verifica
+  que ningún tarball lleve `workspace:*` (ya no publica desde la raíz).
+- `docs:check` cubre `README.md`, `README.es.md`, los README de cada paquete y
+  los workflows (`scripts/check-docs.ts` + `sync-docs --check`).
+
+### Docs
+- `README.md` / `README.es.md`: comando npm real (`npx ai-office-cli`), versión
+  5.0.3, Node mínimo 22, hosts soportados reales (OpenCode, Claude Code, Codex,
+  Antigravity) y tope de agentes en paralelo (`--maxagents`, coordinador
+  excluido). Retirados Cursor/Grok/Gemini; sin afirmaciones de dashboard.
+
 ## [3.3.2] - 2026-11-20
 
 ### Security

@@ -15,10 +15,11 @@ If the objective is empty, take the user's most recent request in this conversat
 |---|---|
 | `--lite` | Cell Mode (1 Executor + 1 cross-reviewer). Equivalent to `/office lite`. |
 | `--full` | Forced Full Mode (skips auto-degradation). |
-| `--maxagents N` | Cap of N simultaneous agents for the run (1-14). Also accepts `--maxagentes N`. |
+| `--max-parallel-agents N` | Cap of N ACTIVE worker sessions simultaneously for the run (1-14). The coordinator/principal is NOT counted. Default 2. |
+| `--maxagents N` | DEPRECATED — alias of `--max-parallel-agents`. Same persisted field. |
 
-### `--maxagents N` — the user's flag governs the budget
-Same behavior as `/oficina --maxagents N`. The budget is persisted in state.maxAgents and dispatch clamps against it.
+### `--max-parallel-agents N` — the user's flag governs the worker cap
+Same behavior as `/oficina --max-parallel-agents N`. The cap is persisted in state.maxParallelAgents and dispatch clamps against it. The coordinator/principal never counts toward the cap. Default 2.
 
 ### `/office lite` — Cell Mode
 Equivalent to `/oficina lite`. One executor + one cross-reviewer, no peer mesh.

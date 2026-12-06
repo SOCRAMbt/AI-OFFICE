@@ -34,7 +34,7 @@ import {
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
 /** Archivos que llevan el bloque generado. */
-const TARGETS = ["README.md", "docs/QUE-ES.md"]
+const TARGETS = ["README.md", "README.es.md", "docs/QUE-ES.md"]
 
 async function main() {
   const check = process.argv.includes("--check")

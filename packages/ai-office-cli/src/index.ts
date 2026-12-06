@@ -20,7 +20,7 @@ const program = new Command();
 program
   .name('ai-office')
   .description('AI-OFFICE: Multi-platform agent orchestration')
-  .version('5.0.0');
+  .version('5.0.3');
 
 let platformOverride: string | undefined;
 
@@ -198,6 +198,9 @@ async function loadAdapter(platform: string): Promise<void> {
     case 'grok':
       await import('ai-office-host-grok');
       break;
+    case 'antigravity':
+      await import('ai-office-host-antigravity');
+      break;
     default:
       throw new Error(`Unsupported platform adapter: ${platform}`);
   }
@@ -282,15 +285,6 @@ export default Plugin.define({
     await adapter.registerTools(office);
     await adapter.registerScopeGuardHooks();
     await adapter.registerContextHooks();
-
-    if (adapter.dashboardEnabled) {
-      void (async () => {
-        const info = await adapter.ensureDashboard(cwd);
-        if (!info) return;
-        const state = await office.loadState().catch(() => undefined);
-        if (state?.status === "running") adapter.dashboard.openBrowser(info.url);
-      })();
-    }
 
     log.info("plugin inicializado (thin wrapper)", { directory: cwd, officeDir: office.paths.officeDir });
 

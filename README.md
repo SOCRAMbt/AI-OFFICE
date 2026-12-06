@@ -23,7 +23,7 @@
 <!-- BEGIN GENERATED: facts -->
 | | |
 |---|---|
-| **Paquete** | `ai-office` v5.0.0 |
+| **Paquete** | `ai-office` v5.0.3 |
 | **Tools** | 18 |
 | **Hooks** | 7 |
 | **API de plugin** | `@opencode/plugin@1.19.6` |
@@ -58,7 +58,14 @@
 ## Quickstart
 
 ```bash
-npx ai-office install        # detects your agent and installs AI-OFFICE
+npx ai-office-cli install        # detects your agent and installs AI-OFFICE
+```
+
+Or install it globally and run the `ai-office` binary directly:
+
+```bash
+npm install -g ai-office-cli
+ai-office install
 ```
 
 Then, inside your agent:
@@ -67,32 +74,35 @@ Then, inside your agent:
 /office add input validation to the signup form
 ```
 
-A live dashboard opens at `localhost:7333`. **No task turns green until its gates pass.**
+**No task turns green until its gates pass**, and every acceptance criterion leaves evidence under `.oficina/artifacts/`.
 
 ---
 
 ## Supported agents
 
+Native hosts orchestrate the host's own CLI/plugin — AI-OFFICE never calls a model API itself.
+
 | Agent | Status | How it plugs in |
 |:---|:---:|:---|
 | **OpenCode** | ✅ Stable | Native plugin |
-| **Claude Code** | 🧪 Experimental | Native plugin scaffold |
-| **Codex** | 🧪 Experimental | Native skill + `codex exec --json` runner |
-| **Cursor** | 🧪 Experimental | Native rules scaffold |
-| **Gemini CLI** | 🧪 Experimental | Native command scaffold |
+| **Claude Code** | ✅ Native | `.claude-plugin/plugin.json` + skills, agents, commands, hooks (CLI `claude`) |
+| **Codex** | ✅ Native | `.codex-plugin/plugin.json` + skills, hooks (CLI `codex`) |
+| **Antigravity** | ✅ Native (new) | `plugin.json` + skills, rules, agents, hooks (CLI `agy`) |
 | **Any agent** | ✅ | `proof-of-done` skill (instructions only) |
+
+> **Retired:** Cursor, Grok (xAI) and Gemini CLI are no longer listed as supported. They have no real headless native surface (Cursor is config-only; Grok and Gemini expose only a model API, which AI-OFFICE deliberately does not call). Use the `proof-of-done` skill with them instead.
 
 <details>
 <summary><b>OpenCode</b> — native plugin, zero config</summary>
 
 ```bash
-npx ai-office install --platform opencode
+npx ai-office-cli install --platform opencode
 ```
 Restart OpenCode and run `/office <task>`.
 </details>
 
 <details>
-<summary><b>Claude Code</b> — native plugin scaffold</summary>
+<summary><b>Claude Code</b> — native plugin</summary>
 
 ```bash
 npx ai-office-cli install --platform claude-code
@@ -101,7 +111,7 @@ Run `/office <task>` in any session.
 </details>
 
 <details>
-<summary><b>Codex</b> — native skill and CLI runner</summary>
+<summary><b>Codex</b> — native plugin and CLI runner</summary>
 
 ```bash
 npx ai-office-cli install --platform codex
@@ -110,28 +120,20 @@ Then ask Codex to use the `oficina` skill, or run `ai-office run "add input vali
 </details>
 
 <details>
-<summary><b>Cursor</b> — native project rule</summary>
+<summary><b>Antigravity</b> — native plugin (new)</summary>
 
 ```bash
-npx ai-office-cli install --platform cursor
+npx ai-office-cli install --platform antigravity
 ```
 </details>
 
 <details>
-<summary><b>Gemini CLI</b> — native command scaffold</summary>
-
-```bash
-npx ai-office-cli install --platform gemini
-```
-</details>
-
-<details>
-<summary><b>Just the skill</b> — any agent, no dashboard</summary>
+<summary><b>Just the skill</b> — any agent, no gates engine</summary>
 
 ```bash
 npx skills add SOCRAMbt/ai-office --skill proof-of-done
 ```
-Lightweight: rules only, no dashboard or gates engine.
+Lightweight: rules only, no gates engine.
 </details>
 
 ---
@@ -184,10 +186,8 @@ flowchart LR
 | 📋 **Evidence graph** | Every criterion needs proof before a card can close |
 | 🛡️ **Scope guard** | Agents can't write outside their authorized files |
 | 💬 **Message bus** | Agents request help, decline, and coordinate on disk |
-| 📊 **Live dashboard** | Real-time view of cards, agents, gates and cost |
-| 💰 **Cost tracking** | Token and USD per card, agent and phase |
 | 🔄 **Recovery** | Resume after crash — state persisted in `.oficina/` |
-| 🧪 **Proof-of-done skill** | Lightweight version for any agent, no dashboard needed |
+| 🧪 **Proof-of-done skill** | Lightweight version for any agent, no gates engine needed |
 
 ---
 
@@ -197,9 +197,11 @@ flowchart LR
 |:---|:---|
 | `/office <task>` | Full team run |
 | `/office lite <task>` | One implementer + one reviewer |
-| `/office --maxagents 2 <task>` | Cap the team size |
-| `ai-office demo` | Dashboard with a recorded run, no agent needed |
+| `/office --max-parallel-agents 2 <task>` | Cap the team to 2 active workers (the coordinator does not count toward the cap) |
+| `ai-office run "<task>"` | Run a task from the CLI without the slash command |
 | `ai-office report` | Shareable report card of the last run |
+
+The active-worker cap defaults to **2** when `--max-parallel-agents` is not given (`--maxagents N` is a deprecated alias for the same field). The coordinator is always excluded from the count, so `--max-parallel-agents 2` means two workers plus you.
 
 ---
 
@@ -232,7 +234,7 @@ Any. AI-OFFICE doesn't care about your stack — it runs your build and test com
 <details>
 <summary><b>Can I use it without installing anything?</b></summary>
 
-Yes. The `proof-of-done` skill is a set of rules you can drop into any agent's context. No dashboard, no gates engine — just the discipline.
+Yes. The `proof-of-done` skill is a set of rules you can drop into any agent's context. No gates engine — just the discipline.
 </details>
 
 ---
@@ -241,13 +243,11 @@ Yes. The `proof-of-done` skill is a set of rules you can drop into any agent's c
 
 - [x] Core engine: state machine, cards, gates, bus, leases, recovery
 - [x] OpenCode native plugin (stable)
-- [x] 6 host adapters (Claude Code, Codex, Cursor, Gemini, Grok, OpenCode)
+- [x] Native hosts: Claude Code, Codex, Antigravity
 - [x] Unified CLI with auto-detect
 - [x] Evidence graph per acceptance criterion
 - [x] Cost tracking and budget enforcement
 - [ ] MCP server (`@ai-office/mcp`) — single implementation for all agents
-- [ ] Native plugins for Claude Code, Gemini CLI, Codex, Cursor
-- [ ] Dashboard improvements and real-time gate streaming
 - [ ] Benchmark suite with real (non-simulated) results
 
 ---

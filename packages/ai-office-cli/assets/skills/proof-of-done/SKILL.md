@@ -64,7 +64,7 @@ A gate is a command that exits 0 or non-zero. No "should work". No "looks good".
 
 ### Full system
 
-For the complete system (message bus, dashboard, role catalog, dispatch, leases), install the full plugin:
+For the complete system (message bus, role catalog, dispatch, leases), install the full plugin:
 
 ```bash
 npm install -g ai-office

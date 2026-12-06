@@ -99,6 +99,7 @@ jobs:
         package:
           - ai-office-cli
           - ai-office-core
+          - ai-office-host-antigravity
           - ai-office-host-claudecode
           - ai-office-host-codex
           - ai-office-host-cursor
@@ -194,7 +195,7 @@ jobs:
         run: npm run docs:check
 
   release:
-    name: Release
+    name: Release readiness (dry-run)
     needs: [typecheck, lint, test, build, coverage, security, knip, docs]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -205,21 +206,48 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          registry-url: 'https://registry.npmjs.org'
       - name: Install dependencies
         run: npm ci
       - name: Build all packages
         run: npm run build
-      - name: Publish to npm
-        run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - name: Create GitHub Release
-        uses: actions/create-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ github.event.inputs.version }}
-          release_name: Release v${{ github.event.inputs.version }}
-          draft: false
-          prerelease: false
+      # La publicación real vive en publish.yml (OIDC + environment protegido).
+      # Aquí solo probamos que cada workspace público empaquete y que el
+      # tarball no arrastre `workspace:*` ni versiones no publicadas.
+      - name: Pack dry-run de workspaces públicos
+        run: |
+          set -euo pipefail
+          for pkg in \
+            ai-office-cli \
+            ai-office-core \
+            ai-office-host-antigravity \
+            ai-office-host-claudecode \
+            ai-office-host-codex \
+            ai-office-host-cursor \
+            ai-office-host-gemini \
+            ai-office-host-grok \
+            ai-office-host-opencode; do
+            echo "::group::npm pack -w ${pkg}"
+            npm pack -w "${pkg}" --dry-run --json > "/tmp/${pkg}.pack.json"
+            node -e "const p=require('/tmp/${pkg}.pack.json')[0]; console.log('files:', p.files.length, 'size:', p.size)"
+            echo "::endgroup::"
+          done
+      - name: Verificar que ningún tarball público lleve workspace:*
+        run: |
+          set -euo pipefail
+          for pkg in \
+            ai-office-cli \
+            ai-office-core \
+            ai-office-host-antigravity \
+            ai-office-host-claudecode \
+            ai-office-host-codex \
+            ai-office-host-cursor \
+            ai-office-host-gemini \
+            ai-office-host-grok \
+            ai-office-host-opencode; do
+            npm pack -w "${pkg}" --dry-run --json > "/tmp/${pkg}.verify.json"
+            if grep -q 'workspace:' "/tmp/${pkg}.verify.json"; then
+              echo "ERROR: ${pkg} arrastra workspace:* en su empaquetado"
+              exit 1
+            fi
+          done
+          echo "OK: ningún tarball público contiene workspace:*"

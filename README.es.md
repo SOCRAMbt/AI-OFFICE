@@ -20,6 +20,19 @@
 [![Stars](https://img.shields.io/github/stars/SOCRAMbt/ai-office?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/ai-office/stargazers)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 
+<!-- BEGIN GENERATED: facts -->
+| | |
+|---|---|
+| **Paquete** | `ai-office` v5.0.3 |
+| **Tools** | 18 |
+| **Hooks** | 7 |
+| **API de plugin** | `@opencode/plugin@1.19.6` |
+| **Node** | >=22 |
+| **Catálogo** | 258 agentes resolubles en 18 divisiones |
+| **Divisiones** | academic, design, engineering, finance, game-development, gis, healthcare, marketing, paid-media, product, project-management, research, sales, spatial-computing, specialized, strategy, support, testing |
+<!-- Catalog source: agency-agents @ 4e3ac3c -->
+<!-- END GENERATED: facts -->
+
 <br>
 
 [Inicio rápido](#inicio-rápido) · [Cómo funciona](#cómo-funciona) · [Compatibilidad](#agentes-compatibles) · [¿Por qué AI-OFFICE?](#por-qué-no-un-solo-agente) · [Hoja de ruta](#hoja-de-ruta)
@@ -45,7 +58,14 @@
 ## Inicio rápido
 
 ```bash
-npx ai-office install        # detecta tu agente e instala AI-OFFICE
+npx ai-office-cli install        # detecta tu agente e instala AI-OFFICE
+```
+
+O instalalo globalmente y ejecutá el binario `ai-office` directo:
+
+```bash
+npm install -g ai-office-cli
+ai-office install
 ```
 
 Después, dentro de tu agente:
@@ -54,32 +74,35 @@ Después, dentro de tu agente:
 /office agregar validación de entrada al formulario de registro
 ```
 
-Se abre un dashboard en vivo en `localhost:7333`. **Ninguna tarea se pone verde hasta que sus gates pasen.**
+**Ninguna tarea se pone verde hasta que sus gates pasen**, y cada criterio de aceptación deja evidencia en `.oficina/artifacts/`.
 
 ---
 
 ## Agentes compatibles
 
+Los hosts nativos orquestan el CLI/plugin del propio host — AI-OFFICE nunca llama a una API de modelo por su cuenta.
+
 | Agente | Estado | Cómo se integra |
 |:---|:---:|:---|
 | **OpenCode** | ✅ Estable | Plugin nativo |
-| **Claude Code** | 🧪 Experimental | Esqueleto de plugin nativo |
-| **Codex** | 🧪 Experimental | Skill nativa + runner `codex exec --json` |
-| **Cursor** | 🧪 Experimental | Esqueleto de reglas nativas |
-| **Gemini CLI** | 🧪 Experimental | Esqueleto de comando nativo |
+| **Claude Code** | ✅ Nativo | `.claude-plugin/plugin.json` + skills, agents, commands, hooks (CLI `claude`) |
+| **Codex** | ✅ Nativo | `.codex-plugin/plugin.json` + skills, hooks (CLI `codex`) |
+| **Antigravity** | ✅ Nativo (nuevo) | `plugin.json` + skills, rules, agents, hooks (CLI `agy`) |
 | **Cualquier agente** | ✅ | Skill `proof-of-done` (solo instrucciones) |
+
+> **Retirados:** Cursor, Grok (xAI) y Gemini CLI ya no figuran como soportados. No tienen una superficie nativa headless real (Cursor es solo config; Grok y Gemini exponen solo una API de modelo, que AI-OFFICE deliberadamente no llama). Usá la skill `proof-of-done` con ellos.
 
 <details>
 <summary><b>OpenCode</b> — plugin nativo, cero config</summary>
 
 ```bash
-npx ai-office install --platform opencode
+npx ai-office-cli install --platform opencode
 ```
 Reiniciá OpenCode y ejecutá `/office <tarea>`.
 </details>
 
 <details>
-<summary><b>Claude Code</b> — esqueleto de plugin nativo</summary>
+<summary><b>Claude Code</b> — plugin nativo</summary>
 
 ```bash
 npx ai-office-cli install --platform claude-code
@@ -88,7 +111,7 @@ Ejecutá `/office <tarea>` en cualquier sesión.
 </details>
 
 <details>
-<summary><b>Codex</b> — skill nativa y runner CLI</summary>
+<summary><b>Codex</b> — plugin nativo y runner CLI</summary>
 
 ```bash
 npx ai-office-cli install --platform codex
@@ -97,28 +120,20 @@ Después pedile a Codex que use la skill `oficina`, o ejecutá `ai-office run "a
 </details>
 
 <details>
-<summary><b>Cursor</b> — regla nativa de proyecto</summary>
+<summary><b>Antigravity</b> — plugin nativo (nuevo)</summary>
 
 ```bash
-npx ai-office-cli install --platform cursor
+npx ai-office-cli install --platform antigravity
 ```
 </details>
 
 <details>
-<summary><b>Gemini CLI</b> — esqueleto de comando nativo</summary>
-
-```bash
-npx ai-office-cli install --platform gemini
-```
-</details>
-
-<details>
-<summary><b>Solo la skill</b> — cualquier agente, sin dashboard</summary>
+<summary><b>Solo la skill</b> — cualquier agente, sin motor de gates</summary>
 
 ```bash
 npx skills add SOCRAMbt/ai-office --skill proof-of-done
 ```
-Liviano: solo reglas, sin dashboard ni motor de gates.
+Liviano: solo reglas, sin motor de gates.
 </details>
 
 ---
@@ -171,10 +186,8 @@ flowchart LR
 | 📋 **Grafo de evidencia** | Cada criterio necesita prueba antes de que una card pueda cerrarse |
 | 🛡️ **Guard de scope** | Los agentes no pueden escribir fuera de sus archivos autorizados |
 | 💬 **Bus de mensajes** | Los agentes piden ayuda, declinan y coordinan en disco |
-| 📊 **Dashboard en vivo** | Vista en tiempo real de cards, agentes, gates y costo |
-| 💰 **Tracking de costo** | Tokens y USD por card, agente y fase |
 | 🔄 **Recuperación** | Reanudar después de un crash — estado persistido en `.oficina/` |
-| 🧪 **Skill proof-of-done** | Versión liviana para cualquier agente, sin dashboard |
+| 🧪 **Skill proof-of-done** | Versión liviana para cualquier agente, sin motor de gates |
 
 ---
 
@@ -184,9 +197,11 @@ flowchart LR
 |:---|:---|
 | `/office <tarea>` | Corrida completa con equipo |
 | `/office lite <tarea>` | Un implementador + un reviewer |
-| `/office --maxagents 2 <tarea>` | Limita el tamaño del equipo |
-| `ai-office demo` | Dashboard con una corrida grabada, sin agente |
+| `/office --max-parallel-agents 2 <tarea>` | Limita el equipo a 2 workers activos (el coordinador no cuenta para el tope) |
+| `ai-office run "<tarea>"` | Ejecuta una tarea desde el CLI sin el slash command |
 | `ai-office report` | Reporte compartible de la última corrida |
+
+El tope de workers activos es **2** por defecto cuando no se pasa `--max-parallel-agents` (`--maxagents N` es un alias deprecado del mismo campo). El coordinador siempre queda excluido del conteo: `--max-parallel-agents 2` significa dos workers más vos.
 
 ---
 
@@ -219,7 +234,7 @@ Cualquiera. AI-OFFICE no se mete con tu stack: ejecuta tus comandos de build y t
 <details>
 <summary><b>¿Puedo usarlo sin instalar nada?</b></summary>
 
-Sí. La skill `proof-of-done` es un conjunto de reglas que podés soltar en el contexto de cualquier agente. Sin dashboard, sin motor de gates — solo la disciplina.
+Sí. La skill `proof-of-done` es un conjunto de reglas que podés soltar en el contexto de cualquier agente. Sin motor de gates — solo la disciplina.
 </details>
 
 ---
@@ -228,13 +243,11 @@ Sí. La skill `proof-of-done` es un conjunto de reglas que podés soltar en el c
 
 - [x] Motor core: máquina de estados, cards, gates, bus, leases, recuperación
 - [x] Plugin nativo de OpenCode (estable)
-- [x] 6 adaptadores host (Claude Code, Codex, Cursor, Gemini, Grok, OpenCode)
+- [x] Hosts nativos: Claude Code, Codex, Antigravity
 - [x] CLI unificada con auto-detección
 - [x] Grafo de evidencia por criterio de aceptación
 - [x] Tracking de costo y enforce de presupuesto
 - [ ] Servidor MCP (`@ai-office/mcp`) — una sola implementación para todos los agentes
-- [ ] Plugins nativos para Claude Code, Gemini CLI, Codex, Cursor
-- [ ] Mejoras del dashboard y streaming de gates en tiempo real
 - [ ] Suite de benchmarks con resultados reales (no simulados)
 
 ---

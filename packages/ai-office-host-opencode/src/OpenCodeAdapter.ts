@@ -5,7 +5,7 @@
  * HostAdapter interface. This allows the core engine to work with
  * OpenCode without direct dependencies.
  *
- * Contains all logic previously in v2.ts: spawner, sessionDirCache, dashboard,
+ * Contains all logic previously in v2.ts: spawner, sessionDirCache,
  * hooks (scope guard, tripwire), auto-continuation, etc.
  */
 
@@ -37,8 +37,6 @@ import {
   logger,
   childModelFrom,
   buildTools,
-  startDashboard,
-  openBrowser,
 } from 'ai-office-core';
 import type { OfficeFactory, Office, Card } from 'ai-office-core';
 import { z } from 'zod';
@@ -103,7 +101,6 @@ interface V2Options {
   enforceScope?: boolean;
   maxAutoResumes?: number;
   tripwireMaxFiles?: number;
-  dashboard?: { enabled?: boolean; port?: number };
 }
 
 const log = logger('oficina:opencode-adapter');
@@ -142,8 +139,6 @@ export class OpenCodeAdapter implements HostAdapter {
   private sessionDirCache = new Map<string, string>();
   private tripwires = new Map<string, Tripwire>();
   private parentCache = new Map<string, string>();
-  private dashboardEnabled = false;
-  private dashboardInfo: { url: string } | null = null;
   private enforceScope = true;
   private maxAutoResumes = 25;
   private tripwireMaxFiles = 4000;
@@ -167,10 +162,6 @@ export class OpenCodeAdapter implements HostAdapter {
     this.enforceScope = options.enforceScope !== false;
     this.maxAutoResumes = options.maxAutoResumes ?? 25;
     this.tripwireMaxFiles = options.tripwireMaxFiles ?? 4000;
-    this.dashboardEnabled =
-      (options.dashboard?.enabled !== false) &&
-      !process.env.VITEST &&
-      !process.env.CI;
 
     // Extract model from context if available
     if (ctx.options?.model) {
@@ -181,7 +172,7 @@ export class OpenCodeAdapter implements HostAdapter {
     this.startAutoContinuation();
   }
 
-  /** Set the OfficeFactory reference (for dashboard, scope resolution) */
+  /** Set the OfficeFactory reference (for scope resolution) */
   setOfficeFactory(factory: OfficeFactory): void {
     this.officeFactory = factory;
   }
@@ -268,21 +259,6 @@ export class OpenCodeAdapter implements HostAdapter {
     this.toolsRegistered = true;
 
     const defs = buildTools(office, {
-      onRunStart: async (runId: string, off: Office) => {
-        if (!this.dashboardEnabled) return undefined;
-        try {
-          const info = await this.ensureDashboard(off.paths.projectRoot);
-          if (info) {
-            openBrowser(info.url);
-            log.info('dashboard abierto', { runId, url: info.url });
-            return info.url;
-          }
-          log.warn('dashboard no disponible', { runId });
-        } catch (err) {
-          log.debug('dashboard: arranque best-effort', { runId, error: String(err) });
-        }
-        return undefined;
-      },
       getOffice: (dir: string) => this.officeFactory!.get(dir),
     });
 
@@ -301,9 +277,6 @@ export class OpenCodeAdapter implements HostAdapter {
               agent: toolCtx.agent,
               messageID: toolCtx.messageID,
             });
-            if (this.dashboardEnabled && (name === 'oficina_plan' || name === 'oficina_dispatch')) {
-              void this.ensureDashboard(sessionDir).catch(() => undefined);
-            }
             return {
               content: result.output,
               metadata: result.metadata,
@@ -632,21 +605,6 @@ export class OpenCodeAdapter implements HostAdapter {
       this.tripwires.set(key, tw);
     }
     return tw;
-  }
-
-  /** Dashboard management */
-  private async ensureDashboard(projectRoot: string) {
-    try {
-      const info = await startDashboard(projectRoot, `${projectRoot}/.oficina`);
-      if (info) {
-        this.dashboardInfo = info;
-        log.info('dashboard listo', { projectRoot, url: info.url });
-      }
-      return info;
-    } catch (err) {
-      log.debug('dashboard best-effort', { projectRoot, error: String(err) });
-      return undefined;
-    }
   }
 
   /** Start auto-continuation event listener */

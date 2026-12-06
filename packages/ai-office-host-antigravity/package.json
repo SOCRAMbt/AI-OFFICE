@@ -1,0 +1,56 @@
+{
+  "name": "ai-office-host-antigravity",
+  "version": "5.0.3",
+  "description": "Google Antigravity host adapter for AI-OFFICE (native plugin + agy CLI orchestration, no model API)",
+  "type": "module",
+  "main": "./dist/AntigravityAdapter.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "plugin.json",
+    "skills",
+    "rules",
+    "agents",
+    "hooks.json"
+  ],
+  "types": "./dist/AntigravityAdapter.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/AntigravityAdapter.d.ts",
+      "import": "./dist/AntigravityAdapter.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "ai-office-core": "^5.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "author": "SOCRAMbt <noreply@github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SOCRAMbt/ai-office.git"
+  },
+  "homepage": "https://github.com/SOCRAMbt/ai-office#readme",
+  "bugs": {
+    "url": "https://github.com/SOCRAMbt/ai-office/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

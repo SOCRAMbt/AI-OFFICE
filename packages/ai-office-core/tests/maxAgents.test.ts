@@ -1,8 +1,9 @@
 /**
- * /oficina --maxagents N (v3.3.0): el usuario, no el modelo, manda en el
- * presupuesto de agentes. Sin flag: tope conservador 3. Con flag: exactamente
- * el tope pedido (hasta 14). El dispatch clampa contra el tope persistido en
- * el estado aunque el modelo intente despachar más.
+ * /oficina --max-parallel-agents N (alias deprecado --maxagents): el usuario,
+ * no el modelo, manda en el tope de sesiones worker ACTIVAS simultáneas (el
+ * coordinador NO cuenta). Sin flag: default 2. Con flag: exactamente el tope
+ * pedido (hasta 14). El dispatch clampa contra el tope persistido en el estado
+ * aunque el modelo intente despachar más.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import path from "node:path"
@@ -10,9 +11,9 @@ import os from "node:os"
 import fs from "node:fs/promises"
 import { Office } from "../src/office.js"
 import { buildTools, type OficinaTool } from "../src/tools/index.js"
-import { CONSERVATIVE_MAX_AGENTS, DEFAULT_LIMITS } from "../src/types.js"
+import { DEFAULT_MAX_PARALLEL_AGENTS, DEFAULT_LIMITS } from "../src/types.js"
 
-describe("/oficina --maxagents: tope persistido en el estado y respetado por dispatch", () => {
+describe("/oficina --max-parallel-agents: tope persistido y respetado por dispatch", () => {
   let tmp: string
   let office: Office
   let tools: Record<string, OficinaTool>
@@ -75,7 +76,7 @@ describe("/oficina --maxagents: tope persistido en el estado y respetado por dis
   })
   afterEach(async () => { await fs.rm(tmp, { recursive: true, force: true }) })
 
-  it("sin flag: plan persiste tope conservador y despacha <= 3 aunque el modelo pida 10", async () => {
+  it("sin flag: default 2, despacha <= 2 aunque el modelo pida 10", async () => {
     const plan = await tools.oficina_plan!.execute(
       {
         objective: "seis componentes React",
@@ -84,43 +85,46 @@ describe("/oficina --maxagents: tope persistido en el estado y respetado por dis
       },
       ctx("build"),
     )
-    expect(plan.output).toContain(`default conservador`)
+    expect(plan.output).toContain("default 2")
     const state = await office.loadState()
-    expect(state.maxAgents).toBe(CONSERVATIVE_MAX_AGENTS)
-    expect(state.maxAgents).toBe(3)
-    expect(state.decisions.some((d) => d.reason.includes("maxagents 3"))).toBe(true)
+    expect(state.maxParallelAgents).toBe(DEFAULT_MAX_PARALLEL_AGENTS)
+    expect(state.maxParallelAgents).toBe(2)
+    // alias: maxAgents espeja el mismo valor
+    expect(state.maxAgents).toBe(2)
+    expect(state.decisions.some((d) => d.reason.includes("max-parallel-agents 2"))).toBe(true)
 
     const dispatch = await tools.oficina_dispatch!.execute(
       { agentId: "build", maxAgents: 10, maxComplements: 0, spawn: true } as never,
       ctx("build"),
     )
-    expect(dispatch.output).toContain(`Tope --maxagents aplicado: 3 (pediste 10`)
-    expect(spawnCalls.length).toBeLessThanOrEqual(3)
+    expect(dispatch.output).toContain("Tope --max-parallel-agents aplicado: 2 (pediste 10")
+    expect(spawnCalls.length).toBeLessThanOrEqual(2)
   })
 
-  it("con flag --maxagents 5: el dispatch alcanza 5, no 3 ni 10", async () => {
+  it("con flag --max-parallel-agents 5: el dispatch alcanza 5, no 2 ni 10", async () => {
     const plan = await tools.oficina_plan!.execute(
       {
         objective: "seis componentes React",
         mode: "full",
-        maxAgents: 5,
+        maxParallelAgents: 5,
         cards: [1, 2, 3, 4, 5, 6].map(mkCard),
       },
       ctx("build"),
     )
-    expect(plan.output).toContain("(flag --maxagents)")
+    expect(plan.output).toContain("(flag --max-parallel-agents)")
     const state = await office.loadState()
+    expect(state.maxParallelAgents).toBe(5)
     expect(state.maxAgents).toBe(5)
 
     const dispatch = await tools.oficina_dispatch!.execute(
       { agentId: "build", maxAgents: 10, maxComplements: 0, spawn: true } as never,
       ctx("build"),
     )
-    expect(dispatch.output).toContain(`Tope --maxagents aplicado: 5 (pediste 10`)
+    expect(dispatch.output).toContain("Tope --max-parallel-agents aplicado: 5 (pediste 10")
     expect(spawnCalls.length).toBeLessThanOrEqual(5)
   })
 
-  it("con flag --maxagents 1: la oficina queda en 1 agente incluso pidiendo 14", async () => {
+  it("alias --maxagents 1 alimenta el mismo campo (maxParallelAgents=1)", async () => {
     const plan = await tools.oficina_plan!.execute(
       {
         objective: "tema chico",
@@ -130,15 +134,30 @@ describe("/oficina --maxagents: tope persistido en el estado y respetado por dis
       },
       ctx("build"),
     )
-    expect(plan.output).toContain("Agentes simultáneos máximo:** 1")
+    expect(plan.output).toContain("Subagentes activos:** 0/1")
     const state = await office.loadState()
+    expect(state.maxParallelAgents).toBe(1)
     expect(state.maxAgents).toBe(1)
 
     const dispatch = await tools.oficina_dispatch!.execute(
       { agentId: "build", maxAgents: 14, maxComplements: 0, spawn: true } as never,
       ctx("build"),
     )
-    expect(dispatch.output).toContain(`Tope --maxagents aplicado: 1`)
+    expect(dispatch.output).toContain("Tope --max-parallel-agents aplicado: 1")
     expect(spawnCalls.length).toBeLessThanOrEqual(1)
+  })
+
+  it("valor inválido (0) se normaliza a 1, no al default 10", async () => {
+    const plan = await tools.oficina_plan!.execute(
+      {
+        objective: "tema chico",
+        mode: "full",
+        maxParallelAgents: 0,
+        cards: [mkCard(1)],
+      },
+      ctx("build"),
+    )
+    const state = await office.loadState()
+    expect(state.maxParallelAgents).toBe(1)
   })
 })

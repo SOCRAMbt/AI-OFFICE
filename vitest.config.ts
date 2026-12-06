@@ -15,7 +15,6 @@ export default defineConfig({
       "ai-office-core/log": path.resolve(__dirname, "packages/ai-office-core/dist/log.js"),
       "ai-office-core/childModel": path.resolve(__dirname, "packages/ai-office-core/dist/childModel.js"),
       "ai-office-core/tools": path.resolve(__dirname, "packages/ai-office-core/dist/tools/index.js"),
-      "ai-office-core/dashboard": path.resolve(__dirname, "packages/ai-office-core/dist/dashboard.js"),
       "ai-office-core/mesa": path.resolve(__dirname, "packages/ai-office-core/dist/mesa.js"),
       "ai-office-core/systemPrompt": path.resolve(__dirname, "packages/ai-office-core/dist/systemPrompt.js"),
       "ai-office-core/host": path.resolve(__dirname, "packages/ai-office-core/dist/host/index.js"),

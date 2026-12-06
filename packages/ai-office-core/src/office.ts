@@ -21,7 +21,7 @@ import type {
   Roster,
   RosterEntry,
 } from "./types.js"
-import { CONSERVATIVE_MAX_AGENTS, DEFAULT_LIMITS, StateCorruptionError } from "./types.js"
+import { DEFAULT_MAX_PARALLEL_AGENTS, DEFAULT_LIMITS, StateCorruptionError } from "./types.js"
 import { Bus, CHANNELS } from "./bus.js"
 import { RosterStore } from "./roster.js"
 import { LeaseStore } from "./leases.js"
@@ -678,7 +678,7 @@ export class Office {
       gate: string
       dependsOn?: string[]
     }>,
-    options?: { mode?: "full" | "lite" | "auto"; maxAgents?: number },
+    options?: { mode?: "full" | "lite" | "auto"; maxParallelAgents?: number; maxAgents?: number },
   ): Promise<OfficeState> {
     return this.withRunLock(state, async (freshState) => {
       const assigned: Card[] = []
@@ -740,24 +740,31 @@ export class Office {
         }
       }
 
-      // Tope de agentes simultáneos. El flag `--maxagents` del usuario manda;
-      // sin él, la corrida queda con el tope conservador. `oficina_dispatch`
-      // clampa contra este valor; el modelo puede despachar menos, nunca este
-      // techo no lo supera aunque pida más.
+      // Tope de sesiones worker activas simultáneas. El flag
+      // `--max-parallel-agents` del usuario manda (alias deprecado
+      // `--maxagents` alimenta el mismo campo). Sin flag, default 2. El
+      // coordinador/principal NO cuenta. `oficina_dispatch` y toda ruta de
+      // spawn/revive clampan contra este valor.
       {
-        const raw = options?.maxAgents
+        const raw = options?.maxParallelAgents ?? options?.maxAgents
         const explicit =
           typeof raw === "number" && Number.isFinite(raw)
             ? Math.max(1, Math.min(14, Math.floor(raw)))
             : undefined
-        freshState.maxAgents = explicit ?? CONSERVATIVE_MAX_AGENTS
+        const cap = explicit ?? DEFAULT_MAX_PARALLEL_AGENTS
+        freshState.maxParallelAgents = cap
+        freshState.maxAgents = cap // alias: mismo valor persistido
         const origin =
-          explicit !== undefined ? "explícito (--maxagents)" : "default conservador (sin flag)"
+          explicit !== undefined
+            ? options?.maxParallelAgents != null
+              ? "explícito (--max-parallel-agents)"
+              : "explícito (--maxagents deprecado)"
+            : "default 2 (sin flag)"
         freshState.decisions.push({
           at: nowIso(this.options.clock),
           cardId: "—",
           decision: "approved",
-          reason: `maxagents ${String(freshState.maxAgents)}: ${origin}`,
+          reason: `max-parallel-agents ${String(cap)}: ${origin}`,
           actor: "integrator",
         })
         if (explicit === undefined) {
@@ -765,10 +772,10 @@ export class Office {
             from: "integrator",
             to: ["integrator"],
             kind: "NOTICE",
-            subject: "maxagents-default",
+            subject: "max-parallel-agents-default",
             body: {
-              maxAgents: freshState.maxAgents,
-              note: "sin flag --maxagents: tope conservador aplicado",
+              maxParallelAgents: cap,
+              note: "sin flag --max-parallel-agents: default 2 aplicado (coordinador excluido)",
               objective: freshState.objective.slice(0, 160),
             },
           })

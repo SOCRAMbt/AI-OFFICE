@@ -1,22 +1,21 @@
 # ai-office-host-gemini
 
-Gemini adapter for AI-OFFICE (Google Generative AI).
+> **RETIRED.** The direct Google Generative AI model API has been removed.
+> AI-OFFICE orchestrates hosts, not model APIs. Google's native agentic host is
+> **Antigravity** — use [`ai-office-host-antigravity`](../ai-office-host-antigravity).
 
-## Install
+## Why retired
+- The host adapter must not embed a model SDK or read an API key.
+- Google's native plugin surface (skills / rules / agents / hooks, driven by the
+  `agy` CLI) is implemented in the Antigravity host package.
+- This package keeps the `HostAdapter` contract so existing registrations do not
+  break, but `promptSession` returns a clear "not supported" result.
+
+## Migration
 ```bash
-npx ai-office-cli install --platform=gemini
+npx ai-office-cli install --platform=antigravity
 ```
-
-## Configuration
-- Env: `GOOGLE_API_KEY`
-
-## Usage
-```bash
-ai-office run "prompt"
-```
-
-## API
-Implements all 14 `HostAdapter` methods.
 
 ## Links
+- [Google Antigravity plugins](https://antigravity.google/docs/plugins/)
 - [Migration guide](../../docs/migration-guide.md)

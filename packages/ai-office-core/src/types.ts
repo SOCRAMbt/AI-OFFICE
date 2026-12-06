@@ -75,6 +75,12 @@ export const DEFAULT_LIMITS: Limits = {
  */
 export const CONSERVATIVE_MAX_AGENTS = 3
 
+/**
+ * Default canónico de sesiones worker activas simultáneas (coordinador
+ * excluido). `--max-parallel-agents N` lo pisa; sin flag, rige este 2.
+ */
+export const DEFAULT_MAX_PARALLEL_AGENTS = 2
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Estados
 // ─────────────────────────────────────────────────────────────────────────────
@@ -403,12 +409,17 @@ export interface OfficeState {
   /** Modo de ejecución: `full` arquitectura de 4 capas, `lite` Modo Célula (1 ejecutor +1 revisor). */
   mode?: "full" | "lite"
   /**
-   * Tope de agentes simultáneos materializables en la corrida.
+   * Tope de sesiones worker ACTIVAS simultáneas en la corrida.
    *
-   * Lo fija `/oficina --maxagents N` (persistido por `oficina_plan`); sin el
-   * flag, la corrida queda con `CONSERVATIVE_MAX_AGENTS`. El dispatch clampa
-   * contra este valor incluso si el modelo pide más — el usuario, no el
-   * modelo, manda en el presupuesto de agentes.
+   * Semántica única: N = máximo de subagentes workers vivos a la vez; el
+   * coordinador/principal NO cuenta. Lo fija `--max-parallel-agents N`
+   * (persistido por `oficina_plan`); default 2. El dispatch y toda ruta de
+   * spawn/revive clampan contra este valor — el usuario, no el modelo, manda.
+   */
+  maxParallelAgents?: number
+  /**
+   * DEPRECATED — alias de `maxParallelAgents`. Se mantiene para corridas
+   * viejas; ambos alimentan la misma restricción.
    */
   maxAgents?: number
 }

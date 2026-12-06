@@ -140,11 +140,6 @@ const cardTypeSchema = z.enum([
 /** Hooks que el entry point puede inyectar en el ciclo de la corrida. */
 export interface ToolHooks {
   /**
-   * Se dispara cuando se guarda un plan (arranca una corrida). Devuelve la
-   * URL del dashboard visual si pudo abrirse — el plan la reporta al modelo.
-   */
-  onRunStart?: (runId: string, office: Office) => Promise<string | undefined>
-  /**
    * Resuelve el office para un directorio de sesión (ventana/hueco en una
    * sesión de otro proyecto). Sin esto, cada tool usa el `Office` base del
    * plugin — una oficina única para todas las ventanas.
@@ -208,6 +203,17 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           .enum(["full", "lite", "auto"])
           .optional()
           .describe("Modo de ejecución: auto = heurística de auto-triage (default) · lite = Modo Célula (1 Ejecutor + 1 Revisor Cruzado) · full = Modo Completo."),
+        maxParallelAgents: z
+          .number()
+          .int()
+          .min(1)
+          .max(14)
+          .optional()
+          .describe(
+            "Máximo de sesiones worker ACTIVAS simultáneas (flag `--max-parallel-agents N`). " +
+              "El coordinador/principal NO cuenta. Default 2. Es una reserva central de la corrida: " +
+              "ningún dispatch, retry, complemento ni delegación puede superarlo.",
+          ),
         maxAgents: z
           .number()
           .int()
@@ -215,21 +221,20 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           .max(14)
           .optional()
           .describe(
-            "Tope de agentes simultáneos para esta corrida (flag `--maxagents` / `--maxagentes`). " +
-              "Omitir = default conservador (3): el usuario, no el modelo, manda en el presupuesto.",
+            "DEPRECATED — alias de `maxParallelAgents`. Mismo campo persistido. " +
+              "Preferí `--max-parallel-agents`.",
           ),
       },
       async execute(args, ctx) {
         const off = officeOf(ctx)
         await off.init()
         const state = await off.loadState(args.objective)
-        const updated = await off.savePlan(state, args.cards as never, { mode: args.mode, maxAgents: args.maxAgents })
-        // El plan marca el arranque de la corrida: acá se abre el dashboard
-        // visual (la URL viaja en la salida para que el modelo la reporte).
-        let dashUrl: string | undefined
-        try {
-          dashUrl = await hooks.onRunStart?.(updated.runId, off)
-        } catch { /* el dashboard es best-effort: no bloquea la corrida */ }
+        const updated = await off.savePlan(state, args.cards as never, {
+          mode: args.mode,
+          maxParallelAgents: args.maxParallelAgents ?? args.maxAgents,
+        })
+        const active = Object.values(updated.sessions).filter((s) => s.cardId != null).length
+        const cap = updated.maxParallelAgents ?? 2
         const lines = [
           `Plan guardado. ${updated.order.length} cards en la corrida.`,
           "",
@@ -238,15 +243,19 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
             return `- **${id}** ${c.title} [${c.type}] owner=${c.owner ?? "(sin owner)"} reviewer=${c.reviewer ?? "(sin reviewer)"} — gate: ${c.gate}`
           }),
           "",
-          `**Agentes simultáneos máximo:** ${updated.maxAgents ?? "—"}${args.maxAgents != null ? " (flag --maxagents)" : " (default conservador — pasá el flag en /oficina para subirlo)"}`,
+          `**Subagentes activos:** ${active}/${cap}; coordinador excluido` +
+            (args.maxParallelAgents != null
+              ? " (flag --max-parallel-agents)"
+              : args.maxAgents != null
+                ? " (flag --maxagents deprecado → max-parallel-agents)"
+                : " (default 2 — pasá --max-parallel-agents para cambiarlo)"),
           "",
           `Siguiente paso: llamá \`oficina_assign\` para tomar la primera card.`,
         ]
-        if (dashUrl) lines.push("", `Dashboard en vivo: ${dashUrl} (ya se abrió en tu navegador)`)
         return {
           title: `Plan guardado: ${updated.order.length} cards`,
           output: lines.join("\n"),
-          metadata: { runId: updated.runId, cards: updated.order.length, dashboard: dashUrl },
+          metadata: { runId: updated.runId, cards: updated.order.length, maxParallelAgents: cap },
         }
       },
     }),
@@ -921,8 +930,9 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           .max(14)
           .default(10)
           .describe(
-            "Máximo de agentes a materializar. Efectivo: el menor entre esto, el tope persistido por `oficina_plan` " +
-              "(flag --maxagents; default conservador 3 si la corrida se arrancó sin flag) y los límites del sistema.",
+            "Máximo de agentes a materializar en esta llamada. Efectivo: el menor entre esto, el tope persistido por " +
+              "`oficina_plan` (`--max-parallel-agents N`; default 2, coordinador excluido) y los límites del sistema. " +
+              "Ningún valor supera el tope de la corrida.",
           ),
         maxComplements: z.number().int().min(0).max(3).default(2).describe("Complementos por card."),
         spawn: z
@@ -938,14 +948,18 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
         const off = officeOf(ctx)
         await off.init()
         const state = await off.loadState()
+        const cap = state.maxParallelAgents ?? state.maxAgents ?? 2
+        const activeWorkers = Object.values(state.sessions).filter((s) => s.cardId != null).length
+        const remaining = Math.max(0, cap - activeWorkers)
         const effectiveMaxAgents = Math.min(
           args.maxAgents,
           off.limits.maxConcurrentAgents,
-          state.maxAgents ?? Number.MAX_SAFE_INTEGER,
+          remaining,
         )
         const capNote =
-          state.maxAgents != null && effectiveMaxAgents < args.maxAgents
-            ? `Tope --maxagents aplicado: ${String(effectiveMaxAgents)} (pediste ${String(args.maxAgents)}; el flag del usuario manda)`
+          effectiveMaxAgents < args.maxAgents
+            ? `Tope --max-parallel-agents aplicado: ${String(effectiveMaxAgents)} ` +
+              `(pediste ${String(args.maxAgents)}; activos ${activeWorkers}/${cap}, coordinador excluido)`
             : null
         const catalog = await off.catalog()
         const roster = await off.loadRoster(state.runId)
@@ -978,7 +992,13 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           const postDispatch = await off.loadState()
           const postRoster = await off.loadRoster(postDispatch.runId)
           const dispatchedKeys = new Set(result.dispatched.map((a) => `${a.agentId}:${a.cardId}`))
+          // Reserva central: no revivir por encima del tope de workers activos.
+          let activeCount = Object.values(postDispatch.sessions).filter((s) => s.cardId != null).length
           for (const cardId of postDispatch.order) {
+            if (activeCount >= cap) {
+              reviveFailed.push(`${cardId} (sin slot: ${activeCount}/${cap})`)
+              continue
+            }
             const card = postDispatch.cards[cardId]
             if (!card || !card.owner) continue
             if (card.state !== "todo" && card.state !== "in_progress" && card.state !== "rework") continue
@@ -1013,6 +1033,7 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
             if (ok) {
               revived.push(`${reused.agentName} (${reused.role})`)
               dispatchedKeys.add(`${reused.agentId}:${cardId}`)
+              activeCount += 1
             } else {
               reviveFailed.push(cardId)
             }

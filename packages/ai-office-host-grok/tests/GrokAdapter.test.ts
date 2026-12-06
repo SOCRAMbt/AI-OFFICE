@@ -1,87 +1,59 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { GrokAdapter } from '../src/GrokAdapter.js'
 
-describe('GrokAdapter', () => {
+describe('GrokAdapter (retired — no model API)', () => {
   let adapter: GrokAdapter
-  let mockClient: any
 
   beforeEach(async () => {
     adapter = new GrokAdapter()
-    mockClient = {
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue({
-            choices: [{ message: { content: 'hello' } }],
-            usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-          }),
-        },
-      },
-    }
-    adapter.setClient(mockClient as any)
     await adapter.initialize({ projectRoot: '/workspace' })
+  })
+
+  it('initializes without requiring any API key', () => {
+    // The adapter never reads a key; initialization succeeds on its own.
+    expect(adapter).toBeDefined()
   })
 
   it('creates a session', async () => {
     const session = await adapter.createSession({ title: 'Test Session' })
-    expect(session).toBeDefined()
     expect(session.id).toContain('grok-session')
   })
 
-  it('prompts a session', async () => {
+  it('refuses prompt execution (no headless native surface)', async () => {
     const session = await adapter.createSession({ title: 'S' })
     const result = await adapter.promptSession(session.id, 'Hello')
-    expect(result).toBeDefined()
-    expect(result.status).toBe('active')
+    expect(result.status).toBe('failed')
+    expect(result.error).toMatch(/headless|x\.ai|supported host/i)
   })
 
   it('returns available tools', () => {
-    const tools = adapter.getAvailableTools()
-    expect(Array.isArray(tools)).toBe(true)
-    expect(tools.length).toBeGreaterThan(0)
+    expect(adapter.getAvailableTools().length).toBeGreaterThan(0)
   })
 
   it('checks scope', async () => {
-    const result = await adapter.checkScope('/workspace/file.ts', 'read')
-    expect(result).toBeDefined()
-    expect(typeof result.allowed).toBe('boolean')
+    expect((await adapter.checkScope('/workspace/file.ts', 'read')).allowed).toBe(true)
+    expect((await adapter.checkScope('/workspace/.env', 'read')).allowed).toBe(false)
   })
 
-  it('spawns a subagent', async () => {
+  it('spawns a subagent that reports the retirement', async () => {
     const sub = await adapter.spawnSubagent({ name: 'agent', description: 'd', systemPrompt: 'sp', prompt: 'p', parentSessionId: 'p-1' })
-    expect(sub).toBeDefined()
-    expect(sub.name).toBe('agent')
-  })
-
-  it('gets subagent result', async () => {
-    const r = await adapter.getSubagentResult('sub-1')
-    expect(r).toBeDefined()
+    expect(sub.status).toBe('failed')
+    expect((await adapter.getSubagentResult(sub.sessionId)).success).toBe(false)
   })
 
   it('gets and sets model', () => {
-    const m = adapter.getModel()
-    expect(m).toBeDefined()
     adapter.setModel({ id: 'm2', provider: 'xai' } as any)
     expect(adapter.getModel().id).toBe('m2')
   })
 
-  it('reads a file', async () => {
+  it('exposes filesystem + exec helpers', () => {
     expect(typeof adapter.readFile).toBe('function')
-  })
-
-  it('writes a file', async () => {
     expect(typeof adapter.writeFile).toBe('function')
-  })
-
-  it('executes a command', async () => {
     expect(typeof adapter.execCommand).toBe('function')
   })
 
   it('shuts down', async () => {
     await adapter.shutdown()
-    expect(adapter).toBeDefined()
-  })
-
-  it('initializes', async () => {
     expect(adapter).toBeDefined()
   })
 })

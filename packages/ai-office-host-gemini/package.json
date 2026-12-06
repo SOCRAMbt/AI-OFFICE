@@ -1,48 +1,51 @@
 {
-    "name": "ai-office-host-gemini",
-    "version": "5.0.1",
-    "description": "Gemini Host Adapter for AI-OFFICE",
-    "type": "module",
-    "main": "./dist/GeminiAdapter.js",
-    "files": [
-        "dist",
-        "README.md",
-        "LICENSE"
-    ],
-    "types": "./dist/GeminiAdapter.d.ts",
-    "exports": {
-        ".": {
-            "types": "./dist/GeminiAdapter.d.ts",
-            "import": "./dist/GeminiAdapter.js"
-        }
-    },
-    "scripts": {
-        "build": "tsc -p tsconfig.build.json",
-        "dev": "tsc -p tsconfig.build.json --watch",
-        "typecheck": "tsc --noEmit",
-        "test": "vitest run",
-        "test:watch": "vitest"
-    },
-    "dependencies": {
-        "ai-office-core": "workspace:*",
-        "zod": "^4.6.7"
-    },
-    "peerDependenciesMeta": {
-        "@google/generative-ai": {
-            "optional": "true"
-        }
-    },
-    "devDependencies": {
-        "@google/generative-ai": "^0.15.0",
-        "@types/node": "^26.6.6",
-        "typescript": "^6.0.3",
-        "vitest": "^5.0.5"
-    },
-    "publishConfig": {
-        "access": "public"
-    },
-    "peerDependencies": {
-        "@google/generative-ai": "^0.15.0"
+  "name": "ai-office-host-gemini",
+  "version": "5.0.3",
+  "description": "Gemini host adapter for AI-OFFICE (RETIRED — superseded by ai-office-host-antigravity; no model API)",
+  "type": "module",
+  "main": "./dist/GeminiAdapter.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "types": "./dist/GeminiAdapter.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/GeminiAdapter.d.ts",
+      "import": "./dist/GeminiAdapter.js"
     }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "ai-office-core": "^5.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "author": "SOCRAMbt <noreply@github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SOCRAMbt/ai-office.git"
+  },
+  "homepage": "https://github.com/SOCRAMbt/ai-office#readme",
+  "bugs": {
+    "url": "https://github.com/SOCRAMbt/ai-office/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }
-

@@ -4,8 +4,10 @@
 #      con revisión manual obligatoria — ver docs/SEGURIDAD-REPO.md).
 #   2. Sin token de larga vida: autenticación OIDC de GitHub Actions
 #      (`id-token: write`) → npm valida la procedencia y firma los artefactos.
-#   3. `prepublishOnly` vuelve a correr typecheck + tests + build + docs:check.
+#   3. `prepublishOnly` vuelve a correr typecheck + tests + build.
 #   4. Concurrency: aunque se dispare dos veces, solo una publicación corre.
+#   5. NO se publica desde la raíz: la raíz es `private: true`. Se publica
+#      cada workspace público, enumerado explícitamente en la matriz de abajo.
 #
 # Disparadores: release publicada (flujo normal) o manual desde Actions.
 name: Publish (npm)
@@ -26,9 +28,24 @@ concurrency:
 
 jobs:
   publish:
-    name: publicar con provenance
+    name: publicar ${{ matrix.package }} con provenance
     runs-on: ubuntu-latest
     environment: npm
+    strategy:
+      fail-fast: false
+      matrix:
+        # Enumeración EXHAUSTIVA de los workspaces públicos (la raíz queda
+        # fuera a propósito: es private). Mantener sincronizado con packages/*.
+        package:
+          - ai-office-cli
+          - ai-office-core
+          - ai-office-host-antigravity
+          - ai-office-host-claudecode
+          - ai-office-host-codex
+          - ai-office-host-cursor
+          - ai-office-host-gemini
+          - ai-office-host-grok
+          - ai-office-host-opencode
 
     steps:
       - uses: actions/checkout@v4
@@ -46,12 +63,15 @@ jobs:
           npm run docs:check
           npm run test
 
-      - name: Publicar
-        run: npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Construir dependencias del paquete
+        run: npx turbo run build --filter=${{ matrix.package }}...
+
+      - name: Publicar ${{ matrix.package }}
+        run: npm publish -w "${{ matrix.package }}" --provenance --access public
         # NPM_TOKEN solo se usa si el paquete no tiene granular-tokenless
         # provenance disponible; preferimos trusted publishers de npm
         # configurados contra este workflow (npmjs.com → Settings →
         # Trusted publishing). Con provenance OIDC habilitada en npm,
         # no hace falta ningún secret.
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

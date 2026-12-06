@@ -10,7 +10,8 @@ export type PlatformType =
   | 'codex'
   | 'claude-code'
   | 'grok'
-  | 'gemini';
+  | 'gemini'
+  | 'antigravity';
 
 /**
  * Environment variable mapping for platform auto-detection.
@@ -23,6 +24,7 @@ export const PLATFORM_DETECTION: Readonly<Record<PlatformType, readonly string[]
   'claude-code': ['CLAUDE_CODE_ENTRYPOINT'],
   'grok': ['GROK_API_KEY', 'XAI_API_KEY'],
   'gemini': ['GOOGLE_API_KEY', 'GEMINI_API_KEY'],
+  'antigravity': ['ANTIGRAVITY_SESSION_ID', 'ANTIGRAVITY_CLI'],
 } as const;
 
 /**
@@ -163,6 +165,12 @@ export function getPlatformCapabilities(platform: PlatformType): PlatformCapabil
         maxContextTokens: 128000,
       };
     case 'gemini':
+      return {
+        ...baseCapabilities,
+        supportedProviders: ['google'],
+        maxContextTokens: 1000000,
+      };
+    case 'antigravity':
       return {
         ...baseCapabilities,
         supportedProviders: ['google'],

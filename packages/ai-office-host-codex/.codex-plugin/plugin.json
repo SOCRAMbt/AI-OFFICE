@@ -1,0 +1,7 @@
+{
+  "name": "ai-office",
+  "version": "5.0.1",
+  "description": "AI-OFFICE orchestration for Codex: work cards through native skills and lifecycle hooks. The model and authentication are chosen by Codex.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json"
+}

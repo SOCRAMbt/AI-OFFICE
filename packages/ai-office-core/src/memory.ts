@@ -14,7 +14,7 @@
  *   cierres de cards. Nada de prosa generada por el modelo.
  * - Se escribe bajo un lock propio (`wx`) para evitar collisiones de dos
  *   cards terminando a la vez.
- * - Se inyecta en cada dispatch nuevo (y en `/api/memory` del dashboard).
+ * - Se inyecta en cada dispatch nuevo.
  *   La rotación es real: la próxima corrida lee la versión corta.
  */
 import path from "node:path"

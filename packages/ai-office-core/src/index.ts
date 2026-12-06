@@ -93,6 +93,5 @@ export { extractCommand, extractPaths, resolveScopeCard, pathsFromPatch, extract
 export { logger } from './log.js';
 export { childModelFrom } from './childModel.js';
 export { buildTools, type OficinaTool, type ToolContext, type OficinaToolResult, type ToolHooks } from './tools/index.js';
-export { startDashboard, openBrowser } from './dashboard.js';
 export { snapshotMesa, renderMesa, renderMesaBrief } from './mesa.js';
 export { buildSystemPrompt } from './systemPrompt.js';
