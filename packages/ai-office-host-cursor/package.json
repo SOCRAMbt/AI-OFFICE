@@ -1,6 +1,6 @@
 {
   "name": "ai-office-host-cursor",
-  "version": "5.0.4",
+  "version": "5.0.5",
   "description": "Cursor host adapter for AI-OFFICE (RETIRED — no headless native execution surface; no fabricated APIs)",
   "type": "module",
   "main": "./dist/CursorAdapter.js",
@@ -24,7 +24,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "ai-office-core": "^5.0.4"
+    "ai-office-core": "^5.0.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

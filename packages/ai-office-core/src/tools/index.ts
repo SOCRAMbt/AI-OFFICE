@@ -18,6 +18,7 @@ import {renderBriefing} from '../briefing.js'
 import {dispatchOffice, reviveOwner} from '../dispatch.js'
 import {bootstrapIntegratorIfNeeded} from '../bootstrap.js'
 import {snapshotMesa, renderMesa} from '../mesa.js'
+import {shortId} from '../fsx.js'
 
 /**
  * La forma neutra de una tool.
@@ -947,13 +948,24 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
 
         const off = officeOf(ctx)
         await off.init()
-        const state = await off.loadState()
-        const cap = state.maxParallelAgents ?? state.maxAgents ?? 2
+        const preState = await off.loadState()
+        const cap = preState.maxParallelAgents ?? preState.maxAgents ?? 2
+        // Reserva IDENTIFICADA: este dispatch es dueño de su propia reserva.
+        // La secuencia reserve → dispatch/save → spawn → commit ocurre bajo el
+        // mismo lock de corrida; el commit libera SOLO esta reserva, así dos
+        // dispatches solapados no se pisan (el contador global anterior se
+        // ponía a 0 en cada commit y pisaba las reservas de otro dispatch).
+        const reservationId = shortId("rsv")
         // Reserva atómica bajo lock: cuenta workers activos (bindings + reservas
-        // en vuelo) contra el tope. Ningún dispatch concurrente supera el cap.
+        // en vuelo del ledger) contra el tope. Ningún dispatch concurrente supera
+        // el cap.
         const granted = await off.reserveWorkerSlots(
           Math.min(args.maxAgents, off.limits.maxConcurrentAgents),
+          reservationId,
         )
+        // Estado FRESCO tras la reserva: incluye la reserva recién escrita (un
+        // snapshot viejo acá la pisaría al guardar el dispatch).
+        const state = await off.loadState()
         const activeWorkers = off.countActiveWorkers(state)
         const effectiveMaxAgents = granted
         const capNote =
@@ -969,19 +981,24 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
         // de que el campo existiera (backward compat).
         const callerCanDelegate = caller?.canDelegate ?? ["integrator", "commander", "architect"].includes(caller?.role ?? "")
         if (!caller || !callerCanDelegate) {
-          await off.commitReservations()
+          await off.commitReservations(reservationId)
           return { title: "No autorizado", output: "Solo agentes con canDelegate (integrator/commander) pueden despachar el equipo." }
         }
 
-        const result = await dispatchOffice(off, state, {
-          projectRoot: off.paths.projectRoot,
-          catalog,
-          objective: state.objective,
-          maxAgents: effectiveMaxAgents,
-          maxComplements: args.maxComplements,
-          minCoverage: off.limits.minCatalogCoverage,
-          existing: Object.values(roster.agents),
-        })
+        // Dispatch bajo el MISMO lock que la reserva: `runUnderLock` recarga
+        // estado fresco y `dispatchOffice` guarda sobre ese fresco, sin pisar
+        // reservas ni owners escritos por otro dispatch intercalado.
+        const result = await off.runUnderLock((fresh) =>
+          dispatchOffice(off, fresh, {
+            projectRoot: off.paths.projectRoot,
+            catalog,
+            objective: state.objective,
+            maxAgents: effectiveMaxAgents,
+            maxComplements: args.maxComplements,
+            minCoverage: off.limits.minCatalogCoverage,
+            existing: Object.values(roster.agents),
+          }),
+        )
 
         // Revive owners pre-asignados en plan-time para cards accionables
         // cuyo owner existe en el roster pero ninguna sesión lo enlaza todavía.
@@ -993,12 +1010,20 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
           const postDispatch = await off.loadState()
           const postRoster = await off.loadRoster(postDispatch.runId)
           const dispatchedKeys = new Set(result.dispatched.map((a) => `${a.agentId}:${a.cardId}`))
-          // Reserva central: no revivir por encima del tope de workers activos
-          // (bindings + reservas en vuelo del dispatch actual).
-          let activeCount = off.countActiveWorkers(postDispatch)
+          // Slots comprometidos por OTROS: bindings pre-existentes + reservas
+          // ajenas. La reserva de ESTE dispatch (`granted`) es nuestra y este
+          // pase la usa: no se descuenta contra sí misma (si no, el revive
+          // queda bloqueado siempre que la reserva alcanza el tope — el conteo
+          // la sumaba dos veces y las corridas con roster viejo no arrancaban
+          // a nadie).
+          const othersUsed = Math.max(0, off.countActiveWorkers(postDispatch) - granted)
+          // Presupuesto propio: la reserva cubre los revividos MÁS los
+          // `result.dispatched` que se spawnearán después de este pase.
+          const ownBudget = Math.max(0, granted - result.dispatched.length)
+          let revivedCount = 0
           for (const cardId of postDispatch.order) {
-            if (activeCount >= cap) {
-              reviveFailed.push(`${cardId} (sin slot: ${activeCount}/${cap})`)
+            if (othersUsed + revivedCount >= cap || revivedCount >= ownBudget) {
+              reviveFailed.push(`${cardId} (sin slot: ${othersUsed + revivedCount}/${cap})`)
               continue
             }
             const card = postDispatch.cards[cardId]
@@ -1035,7 +1060,7 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
             if (ok) {
               revived.push(`${reused.agentName} (${reused.role})`)
               dispatchedKeys.add(`${reused.agentId}:${cardId}`)
-              activeCount += 1
+              revivedCount += 1
             } else {
               reviveFailed.push(cardId)
             }
@@ -1067,9 +1092,10 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
             else spawnFailed.push(agent.agentName)
           }
         }
-        // Confirma las reservas: las sesiones reales quedan en `sessions`; las
-        // que fallaron liberan su slot. A partir de acá sólo los bindings cuentan.
-        await off.commitReservations()
+        // Confirma las reservas: libera SOLO la reserva de ESTE dispatch (no el
+        // cero global). Las sesiones reales quedan en `sessions`; las que
+        // fallaron liberan su slot. A partir de acá sólo los bindings cuentan.
+        await off.commitReservations(reservationId)
 
         const lines: string[] = [
           `**Equipo despachado:** ${result.dispatched.length} agentes (${result.dispatched.filter((a) => !a.isPeer).length} con card, ${result.dispatched.filter((a) => a.isPeer).length} como pares libres)`,

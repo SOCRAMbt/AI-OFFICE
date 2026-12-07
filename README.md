@@ -23,7 +23,7 @@
 <!-- BEGIN GENERATED: facts -->
 | | |
 |---|---|
-| **Paquete** | `ai-office` v5.0.4 |
+| **Paquete** | `ai-office` v5.0.5 |
 | **Tools** | 18 |
 | **Hooks** | 7 |
 | **API de plugin** | `@opencode/plugin@2.3.2` |
@@ -116,7 +116,7 @@ Run `/office <task>` in any session.
 ```bash
 npx ai-office-cli install --platform codex
 ```
-Then ask Codex to use the `oficina` skill, or run `ai-office run "add input validation"`.
+Then ask Codex to use the `ai-office` skill, or run `ai-office run "add input validation"`.
 </details>
 
 <details>

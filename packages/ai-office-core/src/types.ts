@@ -409,12 +409,24 @@ export interface OfficeState {
   /**
    * Reservas de slots en vuelo (spawns en curso no materializados todavía).
    *
-   * La reserva atómica (`reserveWorkerSlots`) incrementa este contador bajo
-   * lock; `commitReservations` lo pone en 0 cuando los spawns terminan (las
-   * sesiones reales quedan en `sessions`). Cuenta para el tope de workers
-   * activos para que dos dispatches concurrentes no lo superen.
+   * DEPRECATED — se mantiene para corridas viejas que persistían un contador
+   * global. Las corridas nuevas usan `reservationLedger` (una entrada por
+   * dispatch). `totalReservations` lee el ledger si existe; si no, cae a este
+   * número para no romper el tope de workers activos en estados migrados.
    */
   reservations?: number
+  /**
+   * Ledger de reservas IDENTIFICADAS: una entrada por dispatch en vuelo.
+   *
+   * Cada `oficina_dispatch` genera un `reservationId` propio y reserva acá sus
+   * slots pendientes de spawnear. La secuencia reserve → dispatch/save →
+   * spawn → commit ocurre bajo el mismo lock de corrida, recargando estado
+   * FRESCO antes de persistir (nunca se pisan reservas recién escritas con un
+   * snapshot viejo). `commitReservations(reservationId)` libera SOLO la
+   * entrada propia — jamás pone todo a cero — así dos dispatches solapados no
+   * se pisan entre sí. El tope de workers activos suma todas las entradas.
+   */
+  reservationLedger?: Record<string, number>
   /** Modo de ejecución: `full` arquitectura de 4 capas, `lite` Modo Célula (1 ejecutor +1 revisor). */
   mode?: "full" | "lite"
   /**

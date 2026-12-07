@@ -72,21 +72,28 @@ program
     // fall back to the value captured in preAction.
     const targetPlatform = options.platform || platformOverride || await selectPlatform();
     const targetDir = options.target || process.cwd();
-    const spinner = ora(`Installing AI-OFFICE for ${targetPlatform}...`).start();
+    // --json means PURE stdout: no spinner, no chalk lines — only the JSON
+    // document. Human progress goes to stderr so pipes stay parseable.
+    const json = Boolean(options.json);
+    const spinner = json ? null : ora(`Installing AI-OFFICE for ${targetPlatform}...`).start();
 
     try {
       const result = await installPlatform(targetPlatform, targetDir);
-      spinner.succeed(chalk.green(`AI-OFFICE installed for ${targetPlatform}`));
-      if (result.installedTo) {
-        console.log(chalk.dim(`  -> ${result.installedTo}`));
-      }
-      if (options.json) {
+      if (json) {
         console.log(JSON.stringify({ ok: true, ...result }));
+      } else {
+        spinner?.succeed(chalk.green(`AI-OFFICE installed for ${targetPlatform}`));
+        if (result.installedTo) {
+          console.log(chalk.dim(`  -> ${result.installedTo}`));
+        }
       }
     } catch (error) {
-      spinner.fail(chalk.red(`Installation failed: ${error}`));
-      if (options.json) {
+      if (json) {
+        // stdout stays pure JSON; the human-readable error goes to stderr.
+        console.error(`Installation failed: ${error}`);
         console.log(JSON.stringify({ ok: false, error: String(error) }));
+      } else {
+        spinner?.fail(chalk.red(`Installation failed: ${error}`));
       }
       process.exit(1);
     }
@@ -164,7 +171,7 @@ program
     if (options.list) {
       console.log('Configurations:');
       console.log('  opencode: ~/.config/opencode/plugins/oficina.js');
-      console.log('  codex: ~/.codex/skills/oficina/SKILL.md');
+      console.log('  codex: ~/.codex/plugins/ai-office/ + ~/.agents/plugins/marketplace.json');
       console.log('  claude-code: ~/.claude/plugins/ai-office/.claude-plugin/plugin.json');
       console.log('  antigravity: <workspace>/.agents/plugins/ai-office/ (or ~/.gemini/config/plugins/)');
       console.log('');
@@ -247,15 +254,18 @@ async function installPlatform(
     throw new Error(`${platform}: ${RETIRED_MESSAGE}`);
   }
 
-  // Antigravity installs the COMPLETE plugin directory (manifest + components).
+  // Full-copy native plugins: manifest + skills + hooks (official layout).
   if (platform === 'antigravity') {
     const installedTo = await installAntigravityPlugin(targetDir);
+    return { skipped, installedTo };
+  }
+  if (platform === 'codex') {
+    const installedTo = await installCodexPlugin(targetDir);
     return { skipped, installedTo };
   }
 
   const configPaths: Record<string, string> = {
     opencode: '~/.config/opencode/plugins/oficina.js',
-    codex: '~/.codex/skills/oficina/SKILL.md',
     'claude-code': '~/.claude/plugins/ai-office/.claude-plugin/plugin.json',
   };
 
@@ -275,9 +285,6 @@ async function installPlatform(
   switch (platform) {
     case 'opencode':
       await writeOpenCodeConfig(fullPath);
-      break;
-    case 'codex':
-      await writeCodexConfig(fullPath);
       break;
     case 'claude-code':
       await writeClaudeCodeConfig(fullPath);
@@ -321,6 +328,72 @@ async function installAntigravityPlugin(targetDir: string): Promise<string> {
   return dest;
 }
 
+/**
+ * Copies the COMPLETE Codex plugin (`.codex-plugin/`, `skills/`, `hooks/`) into
+ * the official local-plugin layout and wires it into a marketplace file so the
+ * Codex plugin browser discovers it (official docs: developers.openai.com
+ * plugins/build/plugins — "Install a local plugin manually"):
+ *   - personal: `~/.codex/plugins/ai-office/` + `~/.agents/plugins/marketplace.json`
+ *   - repo:     `<target>/plugins/ai-office/`  + `<target>/.agents/plugins/marketplace.json`
+ *
+ * `source.path` is relative to the marketplace root (the dir that CONTAINS
+ * `.agents/plugins/`), not to the `.agents/plugins/` folder itself.
+ */
+async function installCodexPlugin(targetDir: string): Promise<string> {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+
+  // Resolve the installed ai-office-host-codex package root at runtime.
+  const entryUrl = import.meta.resolve('ai-office-host-codex');
+  const entryPath = fileURLToPath(entryUrl);
+  const pluginRoot = path.resolve(path.dirname(entryPath), '..');
+
+  const isGlobal = targetDir === '~' || targetDir.startsWith('~/');
+  const home = os.homedir();
+  const root = isGlobal ? home : targetDir; // marketplace root
+  const dest = path.join(root, '.codex', 'plugins', 'ai-office');
+  const marketplacePath = path.join(root, '.agents', 'plugins', 'marketplace.json');
+  // Marketplace root contains `.agents/plugins/`, so a personal install under
+  // `~/.codex/plugins/` is `./.codex/plugins/ai-office` from the root.
+  const sourcePath = `./.codex/plugins/ai-office`;
+
+  await fs.mkdir(dest, { recursive: true });
+
+  const items = ['.codex-plugin', 'skills', 'hooks'];
+  for (const item of items) {
+    const src = path.join(pluginRoot, item);
+    await fs.cp(src, path.join(dest, item), { recursive: true });
+  }
+
+  // Upsert the marketplace entry (create the file if it doesn't exist).
+  type Marketplace = {
+    name: string;
+    interface?: { displayName?: string };
+    plugins: Array<Record<string, unknown>>;
+  };
+  let marketplace: Marketplace = { name: 'local-plugins', plugins: [] };
+  try {
+    const raw = JSON.parse(await fs.readFile(marketplacePath, 'utf-8')) as Marketplace;
+    if (raw && Array.isArray(raw.plugins)) marketplace = raw;
+  } catch {
+    // Missing or invalid marketplace file: start fresh (don't crash the install).
+  }
+  const entry = {
+    name: 'ai-office',
+    source: { source: 'local', path: sourcePath },
+    policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
+    category: 'Productivity',
+    interface: { displayName: 'AI-OFFICE' },
+  };
+  const idx = marketplace.plugins.findIndex((p) => p.name === 'ai-office');
+  if (idx >= 0) marketplace.plugins[idx] = entry;
+  else marketplace.plugins.push(entry);
+  await fs.mkdir(path.dirname(marketplacePath), { recursive: true });
+  await fs.writeFile(marketplacePath, JSON.stringify(marketplace, null, 2) + '\n', 'utf-8');
+
+  return dest;
+}
+
 async function writeOpenCodeConfig(filePath: string): Promise<void> {
   const fs = await import('node:fs/promises');
   const config = `
@@ -357,27 +430,6 @@ export default Plugin.define({
 });
 `;
   await fs.writeFile(filePath, config.trim());
-}
-
-async function writeCodexConfig(filePath: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  const skillContent = `---
-name: oficina
-description: AI-OFFICE multi-agent coordination protocol for Codex
----
-# AI-OFFICE Codex Skill
-
-Coordinate multiple subagents around the shared table:
-- Check table status: \`npx ai-office status\`
-- View task mesa: \`npx ai-office mesa\`
-- Claim next card or assist peer: \`npx ai-office next\`
-- Run quality and security gates: \`npx ai-office gate\`
-
-> Plugin surface note: Codex CLI and the ChatGPT desktop app support plugins
-> (skills + MCP servers). The Codex IDE extension does NOT support plugins —
-> use this skill via the CLI/desktop surfaces only.
-`;
-  await fs.writeFile(filePath, skillContent.trim());
 }
 
 async function writeClaudeCodeConfig(filePath: string): Promise<void> {
@@ -431,6 +483,13 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
 
+  // Fail fast BEFORE any office setup: a misconfigured scope/tripwire hook
+  // must be side-effect free. Exit 1 = misconfiguration, exit 2 = blocked op.
+  if ((type === 'scope-check' || type === 'tripwire') && !process.env.OFICINA_FILE_PATH) {
+    console.error(`${type === 'scope-check' ? 'Scope check' : 'Tripwire'}: OFICINA_FILE_PATH required`);
+    process.exit(1);
+  }
+
   // Find the project root (.oficina directory)
   let projectRoot = process.cwd();
   while (projectRoot !== path.parse(projectRoot).root) {
@@ -461,16 +520,71 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
     case 'scope-check': {
       // scope-check reads state and checks if the file operation is allowed
       // Exit code 2 = block, 0 = allow
-      await office.loadState();
-      // This would be called by Claude Code with file paths in env
-      // For now, just log and allow
-      console.log('Scope check requested');
+      // Expected env vars: OFICINA_TOOL_NAME, OFICINA_FILE_PATH, OFICINA_OPERATION
+      const toolName = process.env.OFICINA_TOOL_NAME || '';
+      const filePath = process.env.OFICINA_FILE_PATH || '';
+      const operation = process.env.OFICINA_OPERATION || 'write';
+
+      const state = await office.loadState();
+      const sessionId = process.env.OFICINA_SESSION_ID || '';
+      const binding = state.sessions[sessionId];
+      if (!binding?.cardId) {
+        console.error('Scope check: no active card for session');
+        process.exit(2);
+      }
+
+      const card = state.cards[binding.cardId];
+      if (!card) {
+        console.error('Scope check: card not found');
+        process.exit(2);
+      }
+
+      const scope = card.scope || { mayTouch: ['**'], forbidden: [] };
+      const { checkScope } = await import('ai-office-core/sandbox');
+      const verdict = await checkScope(projectRoot, filePath, {
+        mayTouch: scope.mayTouch,
+        forbidden: scope.forbidden,
+      });
+
+      if (!verdict.allowed) {
+        console.error(
+          `[OFICINA] Scope violado (${operation} vía ${toolName || 'unknown'}): ${verdict.reason} (card ${card.id})`,
+        );
+        process.exit(2);
+      }
       process.exit(0);
       break;
     }
     case 'tripwire': {
       // tripwire checks for unauthorized changes after a tool execution
-      console.log('Tripwire check requested');
+      // Expected env vars: OFICINA_FILE_PATH, OFICINA_TOOL_NAME, OFICINA_BEFORE_HASH, OFICINA_AFTER_HASH
+      const filePath = process.env.OFICINA_FILE_PATH || '';
+
+      const state = await office.loadState();
+      const sessionId = process.env.OFICINA_SESSION_ID || '';
+      const binding = state.sessions[sessionId];
+      if (!binding?.cardId) {
+        console.error('Tripwire: no active card for session');
+        process.exit(2);
+      }
+
+      const card = state.cards[binding.cardId];
+      if (!card) {
+        console.error('Tripwire: card not found');
+        process.exit(2);
+      }
+
+      const scope = card.scope || { mayTouch: ['**'], forbidden: [] };
+      const { checkScope } = await import('ai-office-core/sandbox');
+      const verdict = await checkScope(projectRoot, filePath, {
+        mayTouch: scope.mayTouch,
+        forbidden: scope.forbidden,
+      });
+
+      if (!verdict.allowed) {
+        console.error(`[OFICINA] Tripwire: scope violado ${filePath} (card ${card.id})`);
+        process.exit(2);
+      }
       process.exit(0);
       break;
     }

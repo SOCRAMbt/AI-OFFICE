@@ -1,4 +1,46 @@
 
+## [5.0.5] - 2026-12-07
+
+### Fixed
+- **Cap de workers — revive pass**: la propia reserva del dispatch contaba
+  contra el tope en el revive (bloqueaba revivir cuando la reserva alcanzaba
+  `maxParallelAgents`). `DISP-002` ahora pasa: el revive descuenta lo que el
+  dispatch ya concedió (`othersUsed`/`ownBudget`) y cuenta `revivedCount`.
+  Suite core completa: **552/552**.
+- **Reserva por `reservationId` + `endSession` libera slots** (C1): ledger de
+  reservas identidad por identidad; cerrar una sesión devuelve su slot al tope
+  global. Scope guard macOS: `canonicalizePhysical` + `fs.realpath` resuelven
+  symlinks antes de comparar rutas.
+- **CLI `hook scope-check` / `hook tripwire` reales** (C3): usan `checkScope`
+  de `ai-office-core/sandbox` con env `OFICINA_TOOL_NAME` / `OFICINA_FILE_PATH`
+  / `OFICINA_SESSION_ID` / `OFICINA_OPERATION`; exit 2 = operación bloqueada,
+  exit 1 = configuración inválida (fail-fast **antes** de tocar el office, sin
+  efectos secundarios). Corrige `binding.cwd` inexistente y el `loadCard`
+  duplicado.
+- **Instalador Codex completo** (C3): `install --platform codex` ya no escribe
+  un SKILL.md con comandos fantasma (`status|mesa|next|gate` — no existen).
+  Copia el plugin oficial completo (`.codex-plugin/`, `skills/`, `hooks/`) al
+  layout local `~/.codex/plugins/ai-office/` y lo registra en
+  `~/.agents/plugins/marketplace.json` (docs oficiales: developers.openai.com
+  plugins/build/plugins). Eliminado `writeCodexConfig`.
+- **`install --json` salida pura**: sin spinner ni chalk en stdout; el error
+  humano va a stderr y el JSON queda parseable en una sola línea.
+
+### Changed
+- **CI — `npm audit` real**: job de seguridad corre
+  `npm audit --omit=dev --audit-level=high` además de Semgrep.
+- **`publish.yml` — job `verify`**: tras publicar los 9 workspaces,
+  `scripts/verify-release.mjs` confirma en el registry que cada paquete quedó
+  en la versión esperada y que `dist-tags.latest` apunta a ella (reintentos
+  por propagación).
+- **Sync de manifests de plugin**: `scripts/sync-plugin-versions.mjs` alinea
+  `.claude-plugin/plugin.json` y `.codex-plugin/plugin.json` con la versión del
+  workspace (`--check` enganchado en `docs:check`); Antigravity ya tenía su
+  sync propio.
+- **Docs**: TypeDoc regenerado; README usa el nombre real del skill de Codex
+  (`ai-office`); `check-docs.ts` mantiene las 8 reglas semánticas (panel
+  retirado, comandos inexistentes, paquetes/versiones viejos).
+
 ## [5.0.4] - 2026-12-06
 
 ### Fixed

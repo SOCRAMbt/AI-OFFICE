@@ -189,6 +189,10 @@ jobs:
             p/secrets
             p/typescript
             p/nodejs
+      # Vulnerabilidades de producción: cualquier CVE con fix disponible en
+      # dependencias PUBLICADAS (omit dev) rompe el gate.
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
 
   knip:
     name: Knip Dead Code Check

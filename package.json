@@ -1,7 +1,7 @@
 {
   "name": "ai-office",
   "private": true,
-  "version": "5.0.4",
+  "version": "5.0.5",
   "description": "Universal multi-agent framework for AI coding platforms (OpenCode, Cursor, Codex, Claude Code, Grok, Gemini)",
   "license": "MIT",
   "type": "module",
@@ -54,11 +54,12 @@
     "semgrep": "semgrep scan --config=.semgrep.yml",
     "docs:api": "typedoc --out docs/api packages/ai-office-core/src/index.ts",
     "docs:sync": "tsx scripts/sync-docs.ts",
-    "docs:check": "tsx scripts/sync-docs.ts --check && tsx scripts/check-docs.ts",
+    "docs:check": "tsx scripts/sync-docs.ts --check && tsx scripts/check-docs.ts && node scripts/sync-plugin-versions.mjs --check",
+    "plugins:sync": "node scripts/sync-plugin-versions.mjs",
     "smoke": "tsx scripts/smoke-e2e.mts",
     "verify:consumer": "node scripts/verify-consumer.mjs",
-    "verify:consumer:pack": "node scripts/verify-consumer.mjs --pack-only",
     "verify:release": "npm run build && npm run verify:consumer",
+    "verify:consumer:pack": "node scripts/verify-consumer.mjs --pack-only",
     "prepublishOnly": "npm run typecheck && npm run test && npm run build",
     "clean": "rimraf dist packages/ai-office-cli/dist packages/ai-office-core/dist packages/ai-office-host-claudecode/dist packages/ai-office-host-codex/dist packages/ai-office-host-cursor/dist packages/ai-office-host-gemini/dist packages/ai-office-host-grok/dist packages/ai-office-host-opencode/dist"
   },

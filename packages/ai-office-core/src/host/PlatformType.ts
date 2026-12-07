@@ -15,16 +15,26 @@ export type PlatformType =
 
 /**
  * Environment variable mapping for platform auto-detection.
- * The first matching env var determines the platform.
+ *
+ * ORDER MATTERS: the first platform (in declaration order) with a matching
+ * env var wins. `antigravity` is declared FIRST so its `ANTIGRAVITY_*` vars
+ * take priority over any ambient provider keys.
+ *
+ * Retired hosts (cursor, grok, gemini) have NO detection env vars: they are no
+ * longer installable targets (use the `proof-of-done` skill instead). In
+ * particular, provider API keys (GOOGLE_API_KEY / GEMINI_API_KEY /
+ * GROK_API_KEY / XAI_API_KEY) MUST NOT auto-select a platform — a stray key in
+ * the environment must never silently route work to a retired or wrong host.
  */
 export const PLATFORM_DETECTION: Readonly<Record<PlatformType, readonly string[]>> = {
+  'antigravity': ['ANTIGRAVITY_SESSION_ID', 'ANTIGRAVITY_CLI'],
   'opencode': ['OPENCODE_CONFIG_DIR', 'OPENCODE_SESSION_ID'],
-  'cursor': ['CURSOR_TRACE_ID', 'VSCODE_PID'],
   'codex': ['CODEX_SESSION_ID'],
   'claude-code': ['CLAUDE_CODE_ENTRYPOINT'],
-  'grok': ['GROK_API_KEY', 'XAI_API_KEY'],
-  'gemini': ['GOOGLE_API_KEY', 'GEMINI_API_KEY'],
-  'antigravity': ['ANTIGRAVITY_SESSION_ID', 'ANTIGRAVITY_CLI'],
+  // Retired hosts: declared for PlatformType completeness, but never detected.
+  'cursor': [],
+  'grok': [],
+  'gemini': [],
 } as const;
 
 /**

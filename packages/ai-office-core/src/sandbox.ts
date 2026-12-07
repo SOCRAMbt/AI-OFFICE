@@ -359,23 +359,29 @@ export async function resolveTarget(root: string, rawPath: string, preNormalized
   const { resolved: physicalRoot } = await realpathBestEffort(projectRoot)
 
   const effectiveRawPath = IS_WINDOWS ? normalizeWindowsSegments(rawPath) : rawPath
-  
+
   // Path absoluto léxico (sin canonizar) para detección de symlinks
   const isAbsoluteInput = path.isAbsolute(effectiveRawPath)
-  const absoluteLexical = isAbsoluteInput
-    ? path.resolve(effectiveRawPath)
-    : path.join(projectRoot, effectiveRawPath)
-  
+
   // Canonizar target con la MISMA función que el root para contención
   const targetCanonical = isAbsoluteInput
     ? await canonicalizeLexical(effectiveRawPath)
     : await canonicalizeLexical(path.join(projectRoot, effectiveRawPath))
-  
+
   // Para verificación física: resolver symlinks del target canonizado
   const { resolved, exists } = await realpathBestEffort(targetCanonical)
-  
-  // Detección de symlinks: walk léxico sin canonizar
-  const { symlinks, escapes } = await findSymlinks(projectRoot, absoluteLexical, physicalRoot)
+
+  // Detección de symlinks: walk sobre el path CANONIZADO.
+  //
+  // `canonicalizeLexical` resuelve symlinks en los ancestros (p. ej. `/var` ->
+  // `/private/var` en macOS, o 8.3 en Windows) pero PRESERVA symlinks en el
+  // componente final y en la cola inexistente. Usar el path canónico acá es lo
+  // que arregla el falso "symlink-escape" en macOS: el root canónico
+  // (`/private/var/...`) y el target canónico comparten prefijo, así el walk no
+  // sube con `..` hasta `/var` y lo confunde con un escape. Los symlinks reales
+  // del proyecto (un `link.ts` que apunta afuera) siguen intactos en el path
+  // canónico y se detectan igual que antes.
+  const { symlinks, escapes } = await findSymlinks(projectRoot, targetCanonical, physicalRoot)
 
   // Contención: AMBOS usan paths canonizados con la MISMA función
   const insideLexically = isInsideRoot(projectRoot, targetCanonical)
