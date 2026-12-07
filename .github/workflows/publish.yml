@@ -86,6 +86,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          # SIN esto, setup-node no escribe el .npmrc con
+          # //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN} y el fallback
+          # NPM_TOKEN muere con ENEEDAUTH (fue el fallo de v5.0.3/v5.0.4/v5.0.5).
+          registry-url: https://registry.npmjs.org
 
       - run: npm ci
 
@@ -99,7 +103,16 @@ jobs:
         run: npx turbo run build --filter=${{ matrix.package }}...
 
       - name: Publicar ${{ matrix.package }}
-        run: npm publish -w "${{ matrix.package }}" --provenance --access public
+        # Idempotente: si la versión ya está en el registry (publicación previa
+        # manual o reintento), no falla con 409 — lo salta y deja el job en verde
+        # para que `verify` (needs: publish) pueda correr.
+        run: |
+          VERSION=$(node -p "require('./packages/${{ matrix.package }}/package.json').version")
+          if npm view "${{ matrix.package }}@${VERSION}" version >/dev/null 2>&1; then
+            echo "skip: ${{ matrix.package }}@${VERSION} ya está en el registry"
+          else
+            npm publish -w "${{ matrix.package }}" --provenance --access public
+          fi
         # AUTENTICACIÓN — dos modos soportados, en orden de preferencia:
         #
         #   1. Trusted publishing (OIDC) — RECOMENDADO. En npmjs.com, cada
