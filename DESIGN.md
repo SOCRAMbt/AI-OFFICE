@@ -91,7 +91,7 @@ Editorial, no landing.
 
 ## Movimiento e interacción
 
-Aplica a la landing HTML y a cualquier demo. El README es markdown: no hay motion, y eso está bien.
+Aplica a la landing HTML y a cualquier página interactiva. El README es markdown: no hay motion, y eso está bien.
 
 Si se agrega una landing:
 

@@ -11,7 +11,7 @@ the model and authentication belong to Antigravity.
 npx ai-office-cli install --platform=antigravity
 ```
 
-## Native plugin (verified against official docs)
+## Native plugin (validated structurally; `agy plugin validate --strict` pending)
 ```
 plugin.json                 # manifest ($schema antigravity.google/schemas/v1/plugin.json)
 skills/ai-office/SKILL.md   # /ai-office workflow
@@ -21,7 +21,11 @@ hooks.json                  # SessionStart + Stop lifecycle hooks
 scripts/                    # hook helper scripts (run with cwd = plugin root)
 ```
 
-Validate and install locally with the Antigravity CLI:
+The plugin layout is validated **structurally** against the official docs
+(manifest `$schema`, skill/rule/subagent frontmatter, hook script references).
+It is **not yet certified** by the Antigravity toolchain. The remaining manual
+step — run once against a real Antigravity install — is:
+
 ```bash
 agy plugin validate --strict ./packages/ai-office-host-antigravity
 agy plugin install ./packages/ai-office-host-antigravity

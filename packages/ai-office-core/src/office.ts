@@ -60,6 +60,31 @@ import { hasCapability, assertCapability, NotImplementedError } from "./host/Hos
 
 const log = logger("oficina")
 
+/**
+ * `reservationId` usado por llamadas legacy que no pasan identificador.
+ *
+ * `reserveWorkerSlots(n)` sin id reserva bajo esta clave; `commitReservations()`
+ * sin id libera todo (compat). El dispatch real siempre pasa un id propio.
+ */
+const LEGACY_RESERVATION_ID = "__legacy__"
+
+/**
+ * Suma las reservas de slots en vuelo.
+ *
+ * Usa el ledger identificado (`reservationLedger`) si existe; si no, cae al
+ * contador global legacy (`reservations`) para no romper el tope en estados
+ * viejos migrados.
+ */
+function totalReservations(state: OfficeState): number {
+  const ledger = state.reservationLedger
+  if (ledger && typeof ledger === "object") {
+    let sum = 0
+    for (const v of Object.values(ledger)) sum += v
+    return sum
+  }
+  return state.reservations ?? 0
+}
+
 export interface OfficeOptions {
   cwd: string
   limits?: Limits
@@ -931,7 +956,7 @@ export class Office {
    * en `sessions` (nunca se le hace bind), así que no cuenta.
    */
   countActiveWorkers(state: OfficeState): number {
-    return Object.keys(state.sessions).length + (state.reservations ?? 0)
+    return Object.keys(state.sessions).length + totalReservations(state)
   }
 
   /**
@@ -940,21 +965,29 @@ export class Office {
    * Une conteo + reserva en una sola operación transaccional: cuenta workers
    * activos (bindings + reservas en vuelo) contra el tope persistido
    * (`maxParallelAgents`, alias `maxAgents`, default 2) y devuelve cuántos
-   * slots concede (0..requested). Dos dispatches concurrentes comparten la
-   * misma cuenta persistida, así que ninguno supera el tope.
+   * slots concede (0..requested).
    *
+   * Cada llamada es dueña de una reserva identificada por `reservationId`: la
+   * reserva se anota en `state.reservationLedger[reservationId]` y sólo
+   * `commitReservations(reservationId)` la libera. Dos dispatches solapados
+   * tienen ids distintos, así que el commit de uno nunca pisa la reserva del
+   * otro (a diferencia del contador global anterior, que `commit` ponía a 0).
+   *
+   * @param requested slots pedidos.
+   * @param reservationId id de la reserva (el dispatch genera uno por corrida).
    * @returns número de slots concedidos (el caller debe spawnear tantos).
    */
-  async reserveWorkerSlots(requested: number): Promise<number> {
+  async reserveWorkerSlots(requested: number, reservationId?: string): Promise<number> {
+    const rid = reservationId ?? LEGACY_RESERVATION_ID
     // Serializa in-process (withLock no garantiza orden en el mismo proceso
     // porque el mkdir-lock se crea y borra muy rápido). El file-lock sigue
     // cubriendo el caso multi-proceso.
-    const run = this.reservationTail.then(() => this.#reserveWorkerSlotsLocked(requested))
+    const run = this.reservationTail.then(() => this.#reserveWorkerSlotsLocked(requested, rid))
     this.reservationTail = run.catch(() => undefined)
     return run
   }
 
-  async #reserveWorkerSlotsLocked(requested: number): Promise<number> {
+  async #reserveWorkerSlotsLocked(requested: number, rid: string): Promise<number> {
     const state = await this.loadState()
     return this.withRunLock(state, async (fresh) => {
       const cap = fresh.maxParallelAgents ?? fresh.maxAgents ?? DEFAULT_MAX_PARALLEL_AGENTS
@@ -962,7 +995,15 @@ export class Office {
       const available = Math.max(0, cap - active)
       const grant = Math.max(0, Math.min(Math.floor(requested), available))
       if (grant > 0) {
-        fresh.reservations = (fresh.reservations ?? 0) + grant
+        // Migrar el contador global legacy (número) al ledger la primera vez,
+        // para no perder reservas viejas al empezar a usar el ledger.
+        const ledger: Record<string, number> = { ...(fresh.reservationLedger ?? {}) }
+        if (!fresh.reservationLedger && typeof fresh.reservations === "number" && fresh.reservations > 0) {
+          ledger[LEGACY_RESERVATION_ID] = fresh.reservations
+        }
+        ledger[rid] = (ledger[rid] ?? 0) + grant
+        fresh.reservationLedger = ledger
+        delete fresh.reservations
         await this.saveState(fresh)
       }
       return grant
@@ -970,16 +1011,49 @@ export class Office {
   }
 
   /**
-   * Confirma las reservas: pone `reservations` en 0. Las sesiones reales ya
-   * materializadas quedan en `sessions` (cuentan como activas); las que
-   * fallaron no dejan binding y su reserva se libera acá.
+   * Confirma (libera) las reservas de un dispatch.
+   *
+   * Con `reservationId`: libera SOLO esa entrada del ledger — las reservas de
+   * otros dispatches solapados quedan intactas. Sin id (legacy): libera todo,
+   * para compatibilidad con corridas viejas.
+   *
+   * Las sesiones reales ya materializadas quedan en `sessions` (cuentan como
+   * activas); las que fallaron no dejan binding y su reserva se libera acá.
    */
-  async commitReservations(): Promise<void> {
+  async commitReservations(reservationId?: string): Promise<void> {
     const state = await this.loadState()
     await this.withRunLock(state, async (fresh) => {
-      fresh.reservations = 0
-      await this.saveState(fresh)
+      if (reservationId) {
+        const ledger = fresh.reservationLedger
+        if (ledger && Object.prototype.hasOwnProperty.call(ledger, reservationId)) {
+          delete ledger[reservationId]
+          if (Object.keys(ledger).length === 0) delete fresh.reservationLedger
+          await this.saveState(fresh)
+        }
+        return
+      }
+      // Legacy: sin id libera todo.
+      if (fresh.reservationLedger) {
+        delete fresh.reservationLedger
+        await this.saveState(fresh)
+      } else if (typeof fresh.reservations === "number" && fresh.reservations !== 0) {
+        fresh.reservations = 0
+        await this.saveState(fresh)
+      }
     })
+  }
+
+  /**
+   * Ejecuta `fn` bajo el lock de corrida con estado FRESCO recién cargado.
+   *
+   * Lo usa `oficina_dispatch` para que la secuencia reserve → dispatch/save
+   * ocurra bajo el MISMO lock: el guardado del dispatch nunca pisa reservas ni
+   * estado escrito por otro dispatch intercalado (recarga fresco antes de
+   * persistir).
+   */
+  async runUnderLock<T>(fn: (freshState: OfficeState) => Promise<T>): Promise<T> {
+    const state = await this.loadState()
+    return this.withRunLock(state, fn)
   }
 
   /**

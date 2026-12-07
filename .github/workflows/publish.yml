@@ -118,3 +118,23 @@ jobs:
         #      larga vida: preferir migrar a trusted publishing y borrarlo.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # VERIFICACIÓN POST-PUBLICACIÓN: después de que los 9 jobs terminen, comprueba
+  # en el registry que cada paquete quedó en la versión esperada y que
+  # `dist-tags.latest` apunta a ella (con reintentos por propagación).
+  # ─────────────────────────────────────────────────────────────────────────
+  verify:
+    name: Verificar release en npm
+    runs-on: ubuntu-latest
+    needs: publish
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify all 9 packages on the registry
+        run: node scripts/verify-release.mjs --retries 8 --retry-delay 5000

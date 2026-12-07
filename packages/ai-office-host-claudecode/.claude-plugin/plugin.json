@@ -1,10 +1,16 @@
 {
   "name": "ai-office",
-  "version": "5.0.1",
+  "version": "5.0.5",
   "description": "AI-OFFICE orchestration for Claude Code: cards, gates, bus and subagents as native skills, agents, commands and hooks.",
   "author": {
     "name": "AI-OFFICE"
   },
   "license": "MIT",
-  "keywords": ["ai-office", "orchestration", "agents", "cards", "gates"]
+  "keywords": [
+    "ai-office",
+    "orchestration",
+    "agents",
+    "cards",
+    "gates"
+  ]
 }

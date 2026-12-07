@@ -3,7 +3,9 @@
  *
  * AI-OFFICE orchestrates the HOST, not a model API. This adapter drives the
  * native `agy` CLI and ships a native Antigravity plugin (`plugin.json` +
- * skills/rules/agents/hooks) verified against the official docs:
+ * skills/rules/agents/hooks). The plugin is validated STRUCTURALLY against the
+ * official docs; it is NOT yet certified by the Antigravity toolchain. The
+ * remaining manual step is `agy plugin validate --strict` (see README):
  *   https://antigravity.google/docs/plugins/
  *   https://antigravity.google/docs/build-plugins/
  *
@@ -11,7 +13,8 @@
  * Antigravity. This is NOT the Gemini CLI and does NOT use `~/.gemini/commands`.
  *
  * The core `PlatformType` union includes 'antigravity' and this adapter is wired
- * into the core AdapterFactory via registerAdapter('antigravity', createAntigravityAdapter).
+ * into the core AdapterFactory via registerAdapter('antigravity', createAntigravityAdapter)
+ * at module load (same pattern as the claude-code / codex adapters).
  */
 
 import type {
@@ -274,5 +277,9 @@ export async function createAntigravityAdapter(config: InitConfig): Promise<Anti
   await adapter.initialize(config);
   return adapter;
 }
+
+// Auto-register when this module is loaded (same pattern as claude-code / codex).
+import { registerAdapter } from 'ai-office-core';
+registerAdapter('antigravity', createAntigravityAdapter, false);
 
 // knip-ignore\nexport default AntigravityAdapter;
