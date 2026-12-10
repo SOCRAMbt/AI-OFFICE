@@ -2,63 +2,35 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     "packages/ai-office-core": {
-      "entry": ["src/index.ts", "src/cli.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/ai-office-cli": {
-      "entry": ["src/index.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/ai-office-host-opencode": {
-      "entry": ["src/OpenCodeAdapter.ts"],
-      "project": ["src/**/*.ts"]
-    },
-    "packages/ai-office-host-cursor": {
-      "entry": ["src/CursorAdapter.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/ai-office-host-codex": {
-      "entry": ["src/CodexAdapter.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/ai-office-host-claudecode": {
-      "entry": ["src/ClaudeCodeAdapter.ts"],
-      "project": ["src/**/*.ts"]
-    },
-    "packages/ai-office-host-grok": {
-      "entry": ["src/GrokAdapter.ts"],
-      "project": ["src/**/*.ts"]
-    },
-    "packages/ai-office-host-gemini": {
-      "entry": ["src/GeminiAdapter.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/ai-office-host-antigravity": {
-      "entry": ["src/AntigravityAdapter.ts"],
       "project": ["src/**/*.ts"]
     }
   },
   "ignore": [
-    "**/dist/**",
-    "**/node_modules/**",
-    "**/*.test.ts",
-    "**/*.spec.ts",
-    "**/vitest.config.ts",
-    ".agents/**",
-    "agents/**",
-    "commands/**",
-    "skills/**",
-    "scripts/**",
-    "examples/**",
-    "benchmarks/**",
-    "docs/**",
-    "**/scripts/**",
     "packages/ai-office-core/src/pluginEntry.ts",
     "packages/ai-office-core/src/projectRoot.ts",
     "packages/ai-office-core/src/hooks/compacting.ts",
     "packages/ai-office-core/src/hooks/sessionIdle.ts",
-    "packages/ai-office-core/src/hooks/systemTransform.ts"
+    "packages/ai-office-core/src/hooks/systemTransform.ts",
+    ".agents/**",
+    "benchmarks/**",
+    "examples/**",
+    "scripts/**"
   ],
-  "ignoreBinaries": ["knip", "semgrep", "typedoc"],
+  "ignoreBinaries": ["semgrep", "typedoc"],
   "ignoreDependencies": ["@opencode/plugin", "globals", "zod"]
 }
