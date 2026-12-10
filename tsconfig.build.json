@@ -7,8 +7,6 @@
     { "path": "./packages/ai-office-host-opencode/tsconfig.build.json" },
     { "path": "./packages/ai-office-host-claudecode/tsconfig.build.json" },
     { "path": "./packages/ai-office-host-codex/tsconfig.build.json" },
-    { "path": "./packages/ai-office-host-cursor/tsconfig.build.json" },
-    { "path": "./packages/ai-office-host-gemini/tsconfig.build.json" },
-    { "path": "./packages/ai-office-host-grok/tsconfig.build.json" }
+    { "path": "./packages/ai-office-host-antigravity/tsconfig.build.json" }
   ]
 }

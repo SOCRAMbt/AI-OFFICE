@@ -14,7 +14,7 @@
 <!-- END GENERATED: facts -->
 
 
-> Una oficina de agentes de IA para OpenCode. Le das un objetivo, y el equipo lo trabaja, lo revisa, lo verifica y no para hasta terminarlo.
+> Una oficina de agentes de IA multiplataforma (OpenCode, Claude Code, Codex, Antigravity). Le das un objetivo, y el equipo lo trabaja, lo revisa, lo verifica y no para hasta terminarlo.
 
 Este documento explica el sistema sin jerga. Si querés saber **cómo está construido por dentro**, está [`docs/ARCHITECTURE.md`](ARCHITECTURE.md). Si querés **usarlo**, está el [README](../README.md).
 
@@ -129,7 +129,7 @@ Y hay un detalle importante: **el Comandante ordena las tareas por causa, no por
 
 ### Paso 3 — Los especialistas hacen su parte
 
-Cada tarea la toma un agente con el perfil adecuado. El sistema busca en el **catálogo real de agency-agents** (80+ agentes organizados por división) el que mejor encaja con lo que la tarea necesita. Si nadie encaja bien, **fabrica el rol** en vez de poner a alguien a hacer un trabajo para el que no sirve.
+Cada tarea la toma un agente con el perfil adecuado. El sistema busca en el **catálogo real de agency-agents** (258 agentes organizados por división) el que mejor encaja con lo que la tarea necesita. Si nadie encaja bien, **fabrica el rol** en vez de poner a alguien a hacer un trabajo para el que no sirve.
 
 Cada agente, al terminar, deja dos cosas en disco:
 
@@ -366,3 +366,4 @@ Es la diferencia entre un asistente que responde y una oficina que entrega.
 
 - Un plugin de OpenCode **no es un sandbox de OS**. Un interpreter embebido con escritura (python -c, node -e, heredocs) puede escapar al guard; el tripwire lo **detecta después**, no lo revierte.
 - La evidencia demuestra criterios de aceptación, no que el producto sea el correcto. La decisión sigue siendo tuya.
+- **Presupuesto**: `--maxagents 2` (default 2 workers paralelos, coordinador excluido). El antiguo `budget.maxCards: 20` y `budget.maxInvocations: 40` se removió en v2.

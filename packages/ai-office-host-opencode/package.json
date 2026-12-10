@@ -51,6 +51,13 @@
   "overrides": {
     "zod": "^4.6.7"
   },
+  "keywords": [
+    "ai-office",
+    "opencode",
+    "host-adapter",
+    "plugin",
+    "agent-orchestration"
+  ],
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",
   "repository": {

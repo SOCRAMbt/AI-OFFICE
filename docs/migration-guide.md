@@ -1,41 +1,39 @@
-# Migration Guide: OpenCode-only → Multi-platform AI-OFFICE
+# Migration Guide: Legacy → Multi-platform AI-OFFICE v5.x
 
 ## Overview
 
-This guide helps you migrate from the legacy OpenCode-only AI-OFFICE plugin to the new multi-platform architecture with Host Adapter Pattern.
+This guide helps you migrate from legacy AI-OFFICE versions to the current multi-platform architecture with Host Adapter Pattern (v5.x).
 
 ## What Changed
 
-### Before (v3.x - OpenCode only)
-```
-src/
-├── v2.ts              # OpenCode v2 plugin entry (all logic here)
-├── core/              # Core engine (85% platform-agnostic)
-├── hooks/             # Scope guard, tripwire, etc.
-└── tools/             # Tool definitions
-```
+### Before (v3.x - OpenCode only, `oficina-opencode`)
+- Single package `oficina-opencode` with OpenCode plugin only
+- Core engine embedded in the plugin
+- No multi-platform support
 
-### After (v4.x - Multi-platform)
+### After (v5.x - Multi-platform, `ai-office-*`)
 ```
 packages/
 ├── ai-office-core/              # Core engine (100% platform-agnostic)
 │   └── src/host/                # HostAdapter interface + AdapterFactory
-├── ai-office-host-opencode/     # OpenCode adapter (v2.ts logic moved here)
-├── ai-office-host-cursor/       # Cursor adapter (VS Code Extension API)
-├── ai-office-host-codex/        # Codex adapter (JSON-RPC over stdio)
-├── ai-office-host-claudecode/   # Claude Code adapter (Anthropic SDK)
-├── ai-office-host-grok/         # Grok adapter (OpenAI-compatible)
-├── ai-office-host-gemini/       # Gemini adapter (Google GenAI)
+├── ai-office-host-opencode/     # OpenCode adapter (native plugin)
+├── ai-office-host-claudecode/   # Claude Code adapter (native plugin)
+├── ai-office-host-codex/        # Codex adapter (native plugin)
+├── ai-office-host-antigravity/  # Antigravity adapter (native plugin)
 └── ai-office-cli/               # Unified CLI (Commander.js)
 ```
 
+**Retired (use `proof-of-done` skill instead):**
+- `ai-office-host-cursor` (no headless native surface)
+- `ai-office-host-gemini` (superseded by Antigravity)
+- `ai-office-host-grok` (legacy; Grok Build integration under evaluation)
+
 ## Breaking Changes
 
-**NONE** - The migration is fully backward compatible.
-
-- `v2.ts` still works identically as a thin wrapper
-- All existing OpenCode workflows continue to work
-- No API changes for existing users
+- `oficina-opencode` is **deprecated** — use `ai-office-host-opencode` + `ai-office-core` + `ai-office-cli`
+- Package names changed from `oficina-opencode` to `ai-office-*`
+- Core engine is now in `ai-office-core` (separate package)
+- CLI is now `ai-office-cli` (binary: `ai-office`)
 
 ## Migration Steps
 
@@ -54,15 +52,16 @@ packages/
 ```json
 {
   "dependencies": {
-    "ai-office-core": "^4.x",
-    "ai-office-host-opencode": "^4.x"
+    "ai-office-core": "^5.x",
+    "ai-office-host-opencode": "^5.x",
+    "ai-office-cli": "^5.x"
   }
 }
 ```
 
 ### 2. Update Plugin Entry (if custom)
 
-**Before (custom v2.ts):**
+**Before (legacy v2.ts):**
 ```typescript
 import { Plugin } from "@opencode/plugin";
 import { OfficeFactory } from "./core/officeFactory";
@@ -98,60 +97,30 @@ export default Plugin.define({
 });
 ```
 
-### 3. Use Unified CLI (optional)
+### 3. Use Unified CLI
 
 ```bash
 # Install globally
 npm install -g ai-office-cli
 
-# Install for current platform
+# Install for current platform (auto-detect)
 ai-office install
 
 # Run prompts
 ai-office run "Implement feature X"
 ```
 
-## New Features
+## Current Platform Support (v5.x)
 
-### Multi-Platform Support
-
-Run AI-OFFICE on any platform:
-
-```bash
-# Auto-detect
-ai-office run "Implement feature X"
-
-# Explicit platform
-ai-office run --platform cursor "Implement feature X"
-ai-office run --platform codex "Implement feature X"
-ai-office run --platform claude-code "Implement feature X"
-ai-office run --platform grok "Implement feature X"
-ai-office run --platform gemini "Implement feature X"
-```
-
-### Platform Detection
-
-```typescript
-import { AdapterFactory } from 'ai-office-core/host';
-
-// Auto-detect
-const adapter = await AdapterFactory.detectAndCreate({ projectRoot: cwd });
-
-// Explicit
-const adapter = await AdapterFactory.create('cursor', { projectRoot: cwd });
-```
-
-### Custom Adapters
-
-```typescript
-import { AdapterFactory, HostAdapter } from 'ai-office-core/host';
-
-class MyAdapter implements HostAdapter {
-  // ... implement 12 methods
-}
-
-AdapterFactory.registerAdapter('my-platform', createMyAdapter);
-```
+| Platform | Package | Status | Install Command |
+|----------|---------|--------|-----------------|
+| OpenCode | `ai-office-host-opencode` | ✅ Active | `ai-office install --platform opencode` |
+| Claude Code | `ai-office-host-claudecode` | ✅ Active | `ai-office install --platform claude-code` |
+| Codex | `ai-office-host-codex` | ✅ Active | `ai-office install --platform codex` |
+| Antigravity | `ai-office-host-antigravity` | ✅ Active | `ai-office install --platform antigravity` |
+| Cursor | `ai-office-host-cursor` | ❌ Retired | Use `proof-of-done` skill |
+| Gemini | `ai-office-host-gemini` | ❌ Retired | Use Antigravity |
+| Grok | `ai-office-host-grok` | ❌ Retired/Experimental | Under evaluation |
 
 ## Configuration
 
@@ -159,18 +128,16 @@ AdapterFactory.registerAdapter('my-platform', createMyAdapter);
 
 | Platform | Config Location | Format |
 |----------|-----------------|--------|
-| OpenCode | `~/.config/opencode/plugins/oficina.js` | JS Plugin |
-| Cursor | `~/.cursor/extensions/ai-office/` | VS Code Extension |
-| Codex | `~/.codex/config.json` | MCP Server |
-| Claude Code | `~/.claude-code/config.json` | MCP Server |
-| Grok | `~/.grok/config.json` | MCP Server |
-| Gemini | `~/.gemini/config.json` | MCP Server |
+| OpenCode | `~/.config/opencode/plugins/oficina.js` | JS Plugin (SDK v2) |
+| Claude Code | `~/.claude/plugins/ai-office/` | `.claude-plugin/` + skills + hooks |
+| Codex | `~/.codex/plugins/ai-office/` | `.codex-plugin/` + skills + hooks |
+| Antigravity | `<workspace>/.agents/plugins/ai-office/` | plugin.json + skills + rules + agents + hooks |
 
 ### Auto-Install
 
 ```bash
-ai-office install                    # Auto-detect
-ai-office install --platform cursor  # Explicit
+ai-office install                    # Auto-detect platform
+ai-office install --platform opencode  # Explicit platform
 ```
 
 ## API Changes
@@ -213,6 +180,18 @@ await adapter.spawnSubagent({
 await office.spawnAgent(sessionID, agentName, prompt, description, { agentId, cardId });
 ```
 
+## Platform Detection
+
+```typescript
+import { AdapterFactory, detectPlatform } from 'ai-office-core/host';
+
+// Auto-detect (priority: ANTIGRAVITY_* > OPENCODE_* > CODEX_* > CLAUDE_CODE_*)
+const platform = detectPlatform();
+
+// Explicit
+const adapter = await AdapterFactory.create('opencode', { projectRoot: cwd });
+```
+
 ## Testing
 
 ### Mock Adapters
@@ -237,11 +216,11 @@ const factory = new OfficeFactory({ host: new MockAdapter() });
 ```bash
 # Check environment variables
 echo $OPENCODE_CONFIG_DIR
-echo $CURSOR_TRACE_ID
+echo $OPENCODE_SESSION_ID
 echo $CODEX_SESSION_ID
 echo $CLAUDE_CODE_ENTRYPOINT
-echo $GROK_API_KEY
-echo $GOOGLE_API_KEY
+echo $ANTIGRAVITY_SESSION_ID
+echo $ANTIGRAVITY_CLI
 ```
 
 ### Adapter Not Registered
@@ -264,44 +243,24 @@ npm run build
 
 ## Rollback Plan
 
-If issues arise, you can rollback to v3.x:
+If issues arise, you can use the deprecated packages temporarily:
 
 ```bash
-npm install oficina-opencode@3.x
+# DEPRECATED - only for emergency rollback
+npm install oficina-opencode@3.4.3
 ```
 
-The v3.x plugin still works independently.
+**Note:** `oficina-opencode@3.4.3` is deprecated. Migrate to `ai-office-*` packages as soon as possible.
 
 ## Support
 
 - **Documentation**: See `docs/api/host-adapter.md` for full API
 - **Issues**: GitHub Issues for bug reports
-- **Discussions**: GitHub Discussions for questions## v2.x (OpenCode plugin) -> v3.x (multi-platform)
+- **Discussions**: GitHub Discussions for questions
 
-### Breaking changes
-- Core engine no longer depends on OpenCode SDK; adapters provide platform integration.
-- Office constructor now requires a HostAdapter instance.
-- v2.ts remains a thin wrapper creating OpenCodeAdapter for backward compatibility.
+## Version Compatibility
 
-### Code migration examples
-Before:
-`	s
-const office = new Office(ctx)
-`
-After:
-`	s
-const adapter = new OpenCodeAdapter()
-await adapter.initialize({ projectRoot })
-const office = new Office(adapter)
-`
-
-### Per-platform notes
-- OpenCode: use OpenCodeAdapter (ctx-based).
-- Cursor: use CursorAdapter (VS Code API).
-- Codex: uses JSON-RPC over stdio.
-- Claude Code: Anthropic SDK.
-- Grok: OpenAI-compatible (x.ai).
-- Gemini: Google Generative AI.
-
-### Rollback
-Revert to v2.x by using the OpenCodeAdapter wrapper; no data migration required.
+- Node.js: **>=22** (22, 24 tested in CI)
+- Active hosts: **4** (opencode, claude-code, codex, antigravity)
+- Default max parallel workers: **2** (`--maxagents 2`)
+- CLI binary: `ai-office` (from `ai-office-cli`)

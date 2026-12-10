@@ -7,7 +7,7 @@
  *
  * Installable platforms (honest surface):
  *   - opencode      (OpenCode plugin, @opencode/plugin v2)
- *   - codex         (Codex CLI skill; the IDE extension does NOT support plugins)
+ *   - codex         (Codex CLI skill; \n  await fs.writeFile(filePath, config, 'utf-8');\n}the IDE extension does NOT support plugins)
  *   - claude-code   (Claude Code native plugin, .claude-plugin/plugin.json)
  *   - antigravity   (Google Antigravity native plugin, full copy)
  *
@@ -28,7 +28,7 @@ import {fileURLToPath} from 'node:url'
 
 const require = createRequire(import.meta.url);
 
-// Version is read from package.json at runtime — never hardcoded.
+// Version is read from package.json at runtime ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never hardcoded.
 const pkg = require('../package.json') as { version: string };
 const VERSION = pkg.version;
 
@@ -36,7 +36,7 @@ const VERSION = pkg.version;
 const INSTALLABLE = ['opencode', 'codex', 'claude-code', 'antigravity'] as const;
 /** Platforms retired as install targets. */
 const RETIRED = ['cursor', 'grok', 'gemini'] as const;
-const RETIRED_MESSAGE = 'retirado: usá la skill proof-of-done';
+const RETIRED_MESSAGE = 'retirado: usÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ la skill proof-of-done';
 
 const program = new Command();
 
@@ -72,7 +72,7 @@ program
     // fall back to the value captured in preAction.
     const targetPlatform = options.platform || platformOverride || await selectPlatform();
     const targetDir = options.target || process.cwd();
-    // --json means PURE stdout: no spinner, no chalk lines — only the JSON
+    // --json means PURE stdout: no spinner, no chalk lines ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â only the JSON
     // document. Human progress goes to stderr so pipes stay parseable.
     const json = Boolean(options.json);
     const spinner = json ? null : ora(`Installing AI-OFFICE for ${targetPlatform}...`).start();
@@ -263,10 +263,13 @@ async function installPlatform(
     const installedTo = await installCodexPlugin(targetDir);
     return { skipped, installedTo };
   }
+  if (platform === 'claude-code') {
+    const installedTo = await installClaudeCodePlugin(targetDir);
+    return { skipped, installedTo };
+  }
 
   const configPaths: Record<string, string> = {
     opencode: '~/.config/opencode/plugins/oficina.js',
-    'claude-code': '~/.claude/plugins/ai-office/.claude-plugin/plugin.json',
   };
 
   const configPath = configPaths[platform];
@@ -285,9 +288,6 @@ async function installPlatform(
   switch (platform) {
     case 'opencode':
       await writeOpenCodeConfig(fullPath);
-      break;
-    case 'claude-code':
-      await writeClaudeCodeConfig(fullPath);
       break;
   }
 
@@ -329,10 +329,42 @@ async function installAntigravityPlugin(targetDir: string): Promise<string> {
 }
 
 /**
+ * Copies the COMPLETE Claude Code plugin (`.claude-plugin/`, `skills/`, `hooks/`, `agents/`, `commands/`) into
+ * the official local-plugin layout for Claude Code native plugin installation:
+ *   - workspace: `<target>/.claude/plugins/ai-office/`
+ *   - global:    `~/.claude/plugins/ai-office/`  (target "~")
+ */
+async function installClaudeCodePlugin(targetDir: string): Promise<string> {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+
+  // Resolve the installed ai-office-host-claudecode package root at runtime.
+  const entryUrl = import.meta.resolve('ai-office-host-claudecode');
+  const entryPath = fileURLToPath(entryUrl);
+  const pluginRoot = path.resolve(path.dirname(entryPath), '..');
+
+  const isGlobal = targetDir === '~' || targetDir.startsWith('~/');
+  const base = isGlobal
+    ? path.join(os.homedir(), '.claude', 'plugins')
+    : path.join(targetDir === '~' ? os.homedir() : targetDir, '.claude', 'plugins');
+  const dest = path.join(base, 'ai-office');
+
+  await fs.mkdir(dest, { recursive: true });
+
+  const items = ['.claude-plugin', 'skills', 'hooks', 'agents', 'commands'];
+  for (const item of items) {
+    const src = path.join(pluginRoot, item);
+    await fs.cp(src, path.join(dest, item), { recursive: true });
+  }
+
+  return dest;
+}
+
+/**
  * Copies the COMPLETE Codex plugin (`.codex-plugin/`, `skills/`, `hooks/`) into
  * the official local-plugin layout and wires it into a marketplace file so the
  * Codex plugin browser discovers it (official docs: developers.openai.com
- * plugins/build/plugins — "Install a local plugin manually"):
+ * plugins/build/plugins ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â "Install a local plugin manually"):
  *   - personal: `~/.codex/plugins/ai-office/` + `~/.agents/plugins/marketplace.json`
  *   - repo:     `<target>/plugins/ai-office/`  + `<target>/.agents/plugins/marketplace.json`
  *
@@ -428,57 +460,8 @@ export default Plugin.define({
     return () => { adapter.shutdown(); }
   },
 });
-`;
-  await fs.writeFile(filePath, config.trim());
+;\n  await fs.writeFile(filePath, config, 'utf-8');\n}\n// Hook handlers for Claude Code native plugin
 }
-
-async function writeClaudeCodeConfig(filePath: string): Promise<void> {
-  const fs = await import('node:fs/promises');
-  // filePath = <pluginRoot>/.claude-plugin/plugin.json
-  const manifestDir = path.dirname(filePath); // .claude-plugin
-  const pluginRoot = path.dirname(manifestDir); // ai-office/
-  const commandsDir = path.join(pluginRoot, 'commands');
-  const hooksDir = path.join(pluginRoot, 'hooks');
-
-  await fs.mkdir(commandsDir, { recursive: true });
-  await fs.mkdir(hooksDir, { recursive: true });
-
-  // Manifest lives at .claude-plugin/plugin.json; version is read at runtime.
-  const pluginManifest = {
-    name: 'ai-office',
-    version: VERSION,
-    description: 'AI-OFFICE native plugin for Claude Code multi-agent coordination',
-  };
-  await fs.writeFile(filePath, JSON.stringify(pluginManifest, null, 2));
-
-  const officeCommand = `# /office Command
-Run multi-agent coordinated workflow:
-\`\`\`bash
-npx ai-office run "\$@"
-\`\`\`
-`;
-  await fs.writeFile(path.join(commandsDir, 'office.md'), officeCommand);
-
-  // Official Claude Code hooks.json shape.
-  const hooksConfig = {
-    hooks: {
-      PreToolUse: [
-        {
-          matcher: 'Edit|Write|Bash',
-          hooks: [{ type: 'command', command: 'npx ai-office hook scope-check' }],
-        },
-      ],
-      Stop: [
-        {
-          hooks: [{ type: 'command', command: 'npx ai-office hook next' }],
-        },
-      ],
-    },
-  };
-  await fs.writeFile(path.join(hooksDir, 'hooks.json'), JSON.stringify(hooksConfig, null, 2));
-}
-
-// Hook handlers for Claude Code native plugin
 async function handleHook(type: string, options: { agent?: string; reason?: string }): Promise<void> {
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
@@ -548,7 +531,7 @@ async function handleHook(type: string, options: { agent?: string; reason?: stri
 
       if (!verdict.allowed) {
         console.error(
-          `[OFICINA] Scope violado (${operation} vía ${toolName || 'unknown'}): ${verdict.reason} (card ${card.id})`,
+          `[OFICINA] Scope violado (${operation} vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â­a ${toolName || 'unknown'}): ${verdict.reason} (card ${card.id})`,
         );
         process.exit(2);
       }
@@ -656,4 +639,4 @@ function getPlatformConfig(platform: string): Record<string, string> {
   };
 
   return configs[platform] || {};
-}
+\n  await fs.writeFile(filePath, config, 'utf-8');\n}}

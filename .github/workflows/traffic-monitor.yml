@@ -23,7 +23,7 @@ jobs:
         run: |
           RESPONSE=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             https://api.github.com/repos/${{ github.repository }}/traffic/views)
-          echo "response<<EOF" >> $GITHUB_OUTPUT
+          echo "response<<'EOF'" >> $GITHUB_OUTPUT
           echo "$RESPONSE" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
@@ -32,7 +32,7 @@ jobs:
         run: |
           RESPONSE=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             https://api.github.com/repos/${{ github.repository }}/traffic/clones)
-          echo "response<<EOF" >> $GITHUB_OUTPUT
+          echo "response<<'EOF'" >> $GITHUB_OUTPUT
           echo "$RESPONSE" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
@@ -41,7 +41,7 @@ jobs:
         run: |
           RESPONSE=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             https://api.github.com/repos/${{ github.repository }}/traffic/popular/referrers)
-          echo "response<<EOF" >> $GITHUB_OUTPUT
+          echo "response<<'EOF'" >> $GITHUB_OUTPUT
           echo "$RESPONSE" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
@@ -50,7 +50,7 @@ jobs:
         run: |
           RESPONSE=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             https://api.github.com/repos/${{ github.repository }}/traffic/popular/paths)
-          echo "response<<EOF" >> $GITHUB_OUTPUT
+          echo "response<<'EOF'" >> $GITHUB_OUTPUT
           echo "$RESPONSE" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
@@ -59,7 +59,7 @@ jobs:
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H-%M-%SZ")
           mkdir -p traffic-snapshots
           
-          cat > "traffic-snapshots/${TIMESTAMP}.json" <<EOF
+          cat > "traffic-snapshots/${TIMESTAMP}.json" <<'EOF'
           {
             "captured_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
             "repo": "${{ github.repository }}",

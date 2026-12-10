@@ -41,6 +41,13 @@
   "publishConfig": {
     "access": "public"
   },
+  "keywords": [
+    "ai-office",
+    "antigravity",
+    "google",
+    "host-adapter",
+    "plugin"
+  ],
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",
   "repository": {

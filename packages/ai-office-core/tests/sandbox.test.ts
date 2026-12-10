@@ -354,3 +354,24 @@ describe("Glob", () => {
     expect(matchesScope("src/a.ts", ["src\\**"])).toBe(true)
   })
 })
+
+describe("Directorios en el scope", () => {
+  it("una entrada de directorio con barra final matchea el directorio y sus hijos", () => {
+    expect(matchesScope("skills", ["skills/"])).toBe(true)
+    expect(matchesScope("skills/proof-of-done", ["skills/"])).toBe(true)
+    expect(matchesScope("skills/proof-of-done/SKILL.md", ["skills/"])).toBe(true)
+    expect(matchesScope("skillsx", ["skills/"])).toBe(false)
+  })
+
+  it("una entrada de directorio con barra final matchea archivos bajo ese directorio", () => {
+    expect(matchesScope("skills/proof-of-done/SKILL.md", ["skills/proof-of-done/"])).toBe(true)
+    expect(matchesScope("skills/proof-of-done", ["skills/proof-of-done/"])).toBe(true)
+    expect(matchesScope("skills/other/SKILL.md", ["skills/proof-of-done/"])).toBe(false)
+  })
+
+  it("una entrada literal sin metacaracteres actua como prefijo de ruta", () => {
+    expect(matchesScope("src", ["src"])).toBe(true)
+    expect(matchesScope("src/a.ts", ["src"])).toBe(true)
+    expect(matchesScope("lib/a.ts", ["src"])).toBe(false)
+  })
+})

@@ -24,8 +24,6 @@
     { "path": "./packages/ai-office-host-opencode" },
     { "path": "./packages/ai-office-host-claudecode" },
     { "path": "./packages/ai-office-host-codex" },
-    { "path": "./packages/ai-office-host-cursor" },
-    { "path": "./packages/ai-office-host-gemini" },
-    { "path": "./packages/ai-office-host-grok" }
+    { "path": "./packages/ai-office-host-antigravity" }
   ]
 }

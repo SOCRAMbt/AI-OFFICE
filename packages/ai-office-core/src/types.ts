@@ -1,32 +1,32 @@
 /**
- * OFICINA — schema único del sistema.
+ * OFICINA â€” schema Ãºnico del sistema.
  *
  * Todo lo que cruza el sistema (bus, roster, cards, fichas, gates) usa estas
  * formas. Un rol venga de agency-agents o de la factory se materializa en la
- * misma `Ficha`; una card, sin importar qué coordinó el Commander, usa la
- * misma `Card`. Esa unificación es lo que permite que el matching de
- * capacidades, la rotación, la auditoría y el bus no necesiten saber el
+ * misma `Ficha`; una card, sin importar quÃ© coordinÃ³ el Commander, usa la
+ * misma `Card`. Esa unificaciÃ³n es lo que permite que el matching de
+ * capacidades, la rotaciÃ³n, la auditorÃ­a y el bus no necesiten saber el
  * origen de nada.
  */
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Límites e invariantes
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// LÃ­mites e invariantes
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * Invariantes globales.
  *
  * Los marcados `hard` son los que el sistema NUNCA puede violar: los
- * implementa `assertInvariants` en código, no la disciplina del agente. Un
+ * implementa `assertInvariants` en cÃ³digo, no la disciplina del agente. Un
  * prompt puede pedirle al modelo que no toque archivos fuera de scope; el
  * guard de scope lo impide aunque el modelo se lo salte.
  */
 export interface Limits {
-  /** Especialistas simultáneos. 10 base, 14 hard cap. */
+  /** Especialistas simultÃ¡neos. 10 base, 14 hard cap. */
   maxConcurrentAgents: number
   /** Niveles de spawn bajo un coordinador. */
   maxSpawnDepth: number
-  /** Saltos máximos en una cadena de ayuda (anti-deadlock). */
+  /** Saltos mÃ¡ximos en una cadena de ayuda (anti-deadlock). */
   maxHelpChainHops: number
   /** Mensajes por agente (anti-spam). */
   maxMessagesPerAgent: number
@@ -38,7 +38,7 @@ export interface Limits {
   heartbeatSec: number
   /** Rechazos de review antes de escalar. */
   maxReviewRejections: number
-  /** Cobertura mínima (0..1) para aceptar un match del catálogo. */
+  /** Cobertura mÃ­nima (0..1) para aceptar un match del catÃ¡logo. */
   minCatalogCoverage: number
   /** Invariante duro: sin gates en PASS no hay DONE. */
   gateRequiredBeforeDone: boolean
@@ -71,19 +71,19 @@ export const DEFAULT_LIMITS: Limits = {
 /**
  * Tope conservador de agentes materializables cuando la corrida se arranca
  * SIN `--maxagents`. El usuario, no el modelo, manda en el presupuesto: sin
- * flag explícito la oficina tira siempre para abajo (3, no 10).
+ * flag explÃ­cito la oficina tira siempre para abajo (3, no 10).
  */
 export const CONSERVATIVE_MAX_AGENTS = 3
 
 /**
- * Default canónico de sesiones worker activas simultáneas (coordinador
+ * Default canÃ³nico de sesiones worker activas simultÃ¡neas (coordinador
  * excluido). `--max-parallel-agents N` lo pisa; sin flag, rige este 2.
  */
 export const DEFAULT_MAX_PARALLEL_AGENTS = 2
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Estados
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** Ciclo de vida de un agente desplegado. */
 export type AgentState =
@@ -93,7 +93,7 @@ export type AgentState =
   | "blocked"
   | "retired"
 
-/** Estados de una card. Las transiciones válidas viven en `state.ts`. */
+/** Estados de una card. Las transiciones vÃ¡lidas viven en `state.ts`. */
 export type CardState =
   | "todo"
   | "in_progress"
@@ -102,7 +102,7 @@ export type CardState =
   | "done"
   | "blocked"
   | "escalated"
-  /** Terminal bloqueada por el circuit breaker (3 fallos idénticos o 5 intentos totales). */
+  /** Terminal bloqueada por el circuit breaker (3 fallos idÃ©nticos o 5 intentos totales). */
   | "blocked_escalated"
 
 /** Dominios particionados de los tres coordinadores. */
@@ -110,38 +110,38 @@ export type CoordinatorDomain = "command" | "arch" | "flow"
 
 export type CoordinatorId = "commander" | "architect" | "integrator"
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Ficha: el schema normalizado de un rol
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type FichaSourceKind = "agency-agents" | "factory"
 
 export interface FichaSource {
   kind: FichaSourceKind
-  /** División de origen en agency-agents, si aplica. */
+  /** DivisiÃ³n de origen en agency-agents, si aplica. */
   division?: string
   /** Path relativo al repo de origen. */
   path?: string
   /** El system prompt original, verbatim. */
   sourcePrompt?: string
-  /** El "vibe" del agente: la personality hook de una línea. */
+  /** El "vibe" del agente: la personality hook de una lÃ­nea. */
   vibe?: string
   /** Las misiones declaradas del agente (de "Core Mission"). */
   missions?: string[]
   /** Los entregables declarados (de "Technical Deliverables"). */
   deliverables?: string[]
-  /** Las reglas críticas declaradas (de "Critical Rules"). */
+  /** Las reglas crÃ­ticas declaradas (de "Critical Rules"). */
   rules?: string[]
 }
 
 /**
  * La ficha es lo que un agente recibe al desplegarse. Todo lo que el bus, los
- * coordinadores y el matching de ayuda necesitan saber de un rol cabe acá.
+ * coordinadores y el matching de ayuda necesitan saber de un rol cabe acÃ¡.
  */
 export interface Ficha {
-  /** Id de despliegue, único por corrida. */
+  /** Id de despliegue, Ãºnico por corrida. */
   id: string
-  /** Rol canónico. */
+  /** Rol canÃ³nico. */
   role: string
   displayName: string
   source: FichaSource
@@ -154,19 +154,19 @@ export interface Ficha {
   /** Si este rol puede desplegar subagentes. */
   canDelegate: boolean
   delegateBudget: number
-  /** Con qué roles tiene relación de pares (para pedir ayuda). */
+  /** Con quÃ© roles tiene relaciÃ³n de pares (para pedir ayuda). */
   peers: string[]
-  /** Límites duros, leídos por los coordinadores. */
+  /** LÃ­mites duros, leÃ­dos por los coordinadores. */
   mustNot: string[]
-  /** Qué hace al terminar su objetivo. */
+  /** QuÃ© hace al terminar su objetivo. */
   onFinish: "idle-join" | "retire"
-  /** A qué coordinador escala. */
+  /** A quÃ© coordinador escala. */
   escalateTo: CoordinatorId
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Card: unidad de trabajo
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type CardType =
   | "exploration"
@@ -194,12 +194,12 @@ export interface Card {
     mayTouch: string[]
     forbidden: string[]
   }
-  /** Criterios de aceptación verificables. */
+  /** Criterios de aceptaciÃ³n verificables. */
   acceptance: string[]
-  /** Condición que debe cumplirse para pasar a DONE. */
+  /** CondiciÃ³n que debe cumplirse para pasar a DONE. */
   gate: string
   dependsOn: string[]
-  /** Intentos de ejecución. */
+  /** Intentos de ejecuciÃ³n. */
   attempts: number
   /** Rechazos acumulados del revisor. */
   rejections: number
@@ -207,19 +207,19 @@ export interface Card {
   artifacts: string
   /** Resultado final. */
   result: string | null
-  /** Ids de cards donde este agente pidió ayuda. */
+  /** Ids de cards donde este agente pidiÃ³ ayuda. */
   helpRequests: string[]
-  /** Cuántos saltos lleva la cadena de ayuda de esta card. */
+  /** CuÃ¡ntos saltos lleva la cadena de ayuda de esta card. */
   helpHops: number
   /** Historial de fallos del circuit breaker (aditivo, opcional). */
   failureHistory?: Array<{ fingerprint: string; message: string; at: string }>
-  /** Timestamp de última actualización. */
+  /** Timestamp de Ãºltima actualizaciÃ³n. */
   updatedAt?: string
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Bus de mensajes
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type MessageKind =
   | "HELP_REQUEST"
@@ -239,10 +239,10 @@ export type MessageKind =
 
 export type MessagePriority = "low" | "normal" | "high" | "critical"
 
-/** Envelope de mensaje del bus. Append-only, con seq monótono por canal. */
+/** Envelope de mensaje del bus. Append-only, con seq monÃ³tono por canal. */
 export interface BusMessage {
   id: string
-  /** Secuencia monótona dentro del canal. */
+  /** Secuencia monÃ³tona dentro del canal. */
   seq: number
   from: string
   /** Destinatarios. `["*"]` es broadcast al pool. */
@@ -256,9 +256,9 @@ export interface BusMessage {
   ttlSec: number
   createdAt: string
   priority: MessagePriority
-  /** Clave de idempotencia: evita storms de "me ayudás?". */
+  /** Clave de idempotencia: evita storms de "me ayudÃ¡s?". */
   idempotencyKey: string | null
-  /** Cuántos saltos lleva esta cadena de ayuda. */
+  /** CuÃ¡ntos saltos lleva esta cadena de ayuda. */
   hops: number
 }
 
@@ -268,9 +268,9 @@ export interface BusAck {
   ackedAt: string
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Roster
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export interface RosterEntry {
   id: string
@@ -279,13 +279,13 @@ export interface RosterEntry {
   state: AgentState
   capabilities: string[]
   fichaPath: string
-  /** Card en la que está trabajando. */
+  /** Card en la que estÃ¡ trabajando. */
   currentCard: string | null
   /** Lease tomado, si hay. */
   lease: string | null
   idleSince: string | null
   canAccept: boolean
-  /** Cuántas veces pidió ayuda / ayudó a otro (anti-monotonía). */
+  /** CuÃ¡ntas veces pidiÃ³ ayuda / ayudÃ³ a otro (anti-monotonÃ­a). */
   helpGiven: number
   helpReceived: number
   /** Pares con los que ya colaboraron, para rotar. */
@@ -305,9 +305,9 @@ export interface Roster {
   updatedAt: string
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Gates
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type GatePhase =
   | "build"
@@ -336,7 +336,7 @@ export interface GatePhaseResult {
   /** Salida real, recortada. */
   output: string
   detail: string
-  /** Si falló, el motivo por el que la card no puede pasar. */
+  /** Si fallÃ³, el motivo por el que la card no puede pasar. */
   reason?: string
 }
 
@@ -344,7 +344,7 @@ export interface GateResult {
   cardId: string
   technical: GatePhaseResult[]
   security: GatePhaseResult[]
-  /** Verificacion por requisitos: cada criterio de aceptación con evidencia. */
+  /** Verificacion por requisitos: cada criterio de aceptaciÃ³n con evidencia. */
   requirements: GatePhaseResult[]
   technicalOutcome: GateOutcome
   securityOutcome: GateOutcome
@@ -353,9 +353,9 @@ export interface GateResult {
   ranAt: string
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Estado de la oficina
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type RunStatus =
   | "planning"
@@ -387,60 +387,60 @@ export interface OfficeState {
   } | null
   /** Cards del plan, indexadas por id. */
   cards: Record<string, Card>
-  /** Orden de ejecución. */
+  /** Orden de ejecuciÃ³n. */
   order: string[]
-  /** Bitácora de decisiones. */
+  /** BitÃ¡cora de decisiones. */
   decisions: DecisionRecord[]
   /** Escalaciones al usuario. */
   escalations: Escalation[]
-  /** Contexto acumulado (evita repetición). */
+  /** Contexto acumulado (evita repeticiÃ³n). */
   context: ContextLedger
-  /** Iteración del loop principal. */
+  /** IteraciÃ³n del loop principal. */
   iteration: number
   /** Ids de cards pendientes de gate. */
   pendingGates: string[]
   /**
-   * Qué sesión está haciendo qué.
+   * QuÃ© sesiÃ³n estÃ¡ haciendo quÃ©.
    *
-   * Lo usa el guard de scope: cuando una sesión intenta editar un archivo,
-   * el motor necesita saber contra qué card está trabajando esa sesión.
+   * Lo usa el guard de scope: cuando una sesiÃ³n intenta editar un archivo,
+   * el motor necesita saber contra quÃ© card estÃ¡ trabajando esa sesiÃ³n.
    */
   sessions: Record<string, SessionBinding>
   /**
-   * Reservas de slots en vuelo (spawns en curso no materializados todavía).
+   * Reservas de slots en vuelo (spawns en curso no materializados todavÃ­a).
    *
-   * DEPRECATED — se mantiene para corridas viejas que persistían un contador
+   * DEPRECATED â€” se mantiene para corridas viejas que persistÃ­an un contador
    * global. Las corridas nuevas usan `reservationLedger` (una entrada por
    * dispatch). `totalReservations` lee el ledger si existe; si no, cae a este
-   * número para no romper el tope de workers activos en estados migrados.
+   * nÃºmero para no romper el tope de workers activos en estados migrados.
    */
   reservations?: number
   /**
    * Ledger de reservas IDENTIFICADAS: una entrada por dispatch en vuelo.
    *
-   * Cada `oficina_dispatch` genera un `reservationId` propio y reserva acá sus
-   * slots pendientes de spawnear. La secuencia reserve → dispatch/save →
-   * spawn → commit ocurre bajo el mismo lock de corrida, recargando estado
-   * FRESCO antes de persistir (nunca se pisan reservas recién escritas con un
+   * Cada `oficina_dispatch` genera un `reservationId` propio y reserva acÃ¡ sus
+   * slots pendientes de spawnear. La secuencia reserve â†’ dispatch/save â†’
+   * spawn â†’ commit ocurre bajo el mismo lock de corrida, recargando estado
+   * FRESCO antes de persistir (nunca se pisan reservas reciÃ©n escritas con un
    * snapshot viejo). `commitReservations(reservationId)` libera SOLO la
-   * entrada propia — jamás pone todo a cero — así dos dispatches solapados no
-   * se pisan entre sí. El tope de workers activos suma todas las entradas.
+   * entrada propia â€” jamÃ¡s pone todo a cero â€” asÃ­ dos dispatches solapados no
+   * se pisan entre sÃ­. El tope de workers activos suma todas las entradas.
    */
   reservationLedger?: Record<string, number>
-  /** Modo de ejecución: `full` arquitectura de 4 capas, `lite` Modo Célula (1 ejecutor +1 revisor). */
+  /** Modo de ejecuciÃ³n: `full` arquitectura de 4 capas, `lite` Modo CÃ©lula (1 ejecutor +1 revisor). */
   mode?: "full" | "lite"
   /**
-   * Tope de sesiones worker ACTIVAS simultáneas en la corrida.
+   * Tope de sesiones worker ACTIVAS simultÃ¡neas en la corrida.
    *
-   * Semántica única: N = máximo de subagentes workers vivos a la vez; el
+   * SemÃ¡ntica Ãºnica: N = mÃ¡ximo de subagentes workers vivos a la vez; el
    * coordinador/principal NO cuenta. Lo fija `--max-parallel-agents N`
    * (persistido por `oficina_plan`); default 2. El dispatch y toda ruta de
-   * spawn/revive clampan contra este valor — el usuario, no el modelo, manda.
+   * spawn/revive clampan contra este valor â€” el usuario, no el modelo, manda.
    */
   maxParallelAgents?: number
   /**
-   * DEPRECATED — alias de `maxParallelAgents`. Se mantiene para corridas
-   * viejas; ambos alimentan la misma restricción.
+   * DEPRECATED â€” alias de `maxParallelAgents`. Se mantiene para corridas
+   * viejas; ambos alimentan la misma restricciÃ³n.
    */
   maxAgents?: number
 }
@@ -448,10 +448,10 @@ export interface OfficeState {
 export interface SessionBinding {
   /** Id de agente. */
   agentId: string
-  /** Card en curso de esa sesión. */
+  /** Card en curso de esa sesiÃ³n. */
   cardId: string | null
   updatedAt: string
-  /** Cuántas veces el motor auto-reanudó esta sesión. */
+  /** CuÃ¡ntas veces el motor auto-reanudÃ³ esta sesiÃ³n. */
   autoResumes: number
 }
 
@@ -493,31 +493,31 @@ export interface ContextLedger {
   open: string[]
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Capacidades y matching
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export interface CatalogAgent {
-  /** Slug del archivo, sin extensión. */
+  /** Slug del archivo, sin extensiÃ³n. */
   slug: string
   displayName: string
   description: string
-  /** La personality hook de una línea que trae el frontmatter. */
+  /** La personality hook de una lÃ­nea que trae el frontmatter. */
   vibe: string
   division: string
   path: string
   /**
    * Capabilities inferidas del **cuerpo**, no del nombre.
    *
-   * Es la diferencia entre "de qué se ocupa" (description) y "en qué es
+   * Es la diferencia entre "de quÃ© se ocupa" (description) y "en quÃ© es
    * exactamente bueno" (Core Mission + Advanced Capabilities + Deliverables).
    */
   capabilities: string[]
-  /** Subtítulos de "Core Mission": la especialidad declarada. */
+  /** SubtÃ­tulos de "Core Mission": la especialidad declarada. */
   missions: string[]
-  /** Subtítulos de "Technical Deliverables": lo que sabe producir. */
+  /** SubtÃ­tulos de "Technical Deliverables": lo que sabe producir. */
   deliverables: string[]
-  /** Subtítulos de "Advanced Capabilities". */
+  /** SubtÃ­tulos de "Advanced Capabilities". */
   advanced: string[]
   /** Items de "Critical Rules". */
   rules: string[]
@@ -537,7 +537,7 @@ export interface CatalogMatch {
   missing: string[]
 }
 
-/** Error lanzado cuando el estado de la oficina está corrupto y no se puede recuperar automáticamente. */
+/** Error lanzado cuando el estado de la oficina estÃ¡ corrupto y no se puede recuperar automÃ¡ticamente. */
 export class StateCorruptionError extends Error {
   constructor(
     message: string,

@@ -52,7 +52,7 @@ jobs:
       - name: Build all packages
         run: npm run build
 
-      # Empaqueta los 9 workspaces, instala los tarballs en un dir vacío y corre
+      # Empaqueta los 6 workspaces, instala los tarballs en un dir vacío y corre
       # `ai-office --version` + `ai-office install --platform antigravity`,
       # verificando plugin.json + scripts/*.mjs en el destino. Exit != 0 aborta.
       - name: Verify consumer install
@@ -74,9 +74,6 @@ jobs:
           - ai-office-host-antigravity
           - ai-office-host-claudecode
           - ai-office-host-codex
-          - ai-office-host-cursor
-          - ai-office-host-gemini
-          - ai-office-host-grok
           - ai-office-host-opencode
 
     steps:
@@ -104,14 +101,27 @@ jobs:
 
       - name: Publicar ${{ matrix.package }}
         # Idempotente: si la versión ya está en el registry (publicación previa
-        # manual o reintento), no falla con 409 — lo salta y deja el job en verde
-        # para que `verify` (needs: publish) pueda correr.
+        # manual o reintento), compara integridad SHA para evitar "skip" falso
+        # (misma versión pero contenido distinto). Si la integridad coincide,
+        # salta; si no, falla explícitamente.
         run: |
           VERSION=$(node -p "require('./packages/${{ matrix.package }}/package.json').version")
-          if npm view "${{ matrix.package }}@${VERSION}" version >/dev/null 2>&1; then
-            echo "skip: ${{ matrix.package }}@${VERSION} ya está en el registry"
-          else
+          REGISTRY_VERSION=$(npm view "${{ matrix.package }}@${VERSION}" version 2>/dev/null || echo "")
+          if [ -z "$REGISTRY_VERSION" ]; then
+            echo "publish: ${{ matrix.package }}@${VERSION} no está en registry → publicando"
             npm publish -w "${{ matrix.package }}" --provenance --access public
+          else
+            # Comparar integridad del tarball local vs registry
+            LOCAL_INTEGRITY=$(npm pack -w "${{ matrix.package }}" --dry-run --json 2>/dev/null | node -e "const fs=require('fs'); let d=''; process.stdin.on('data',c=>d+=c).on('end',()=>{try{const j=JSON.parse(d.trim()); console.log(j[0].integrity)}catch(e){process.exit(1)}})")
+            REGISTRY_INTEGRITY=$(npm view "${{ matrix.package }}@${VERSION}" integrity 2>/dev/null || echo "")
+            if [ "$LOCAL_INTEGRITY" = "$REGISTRY_INTEGRITY" ] && [ -n "$LOCAL_INTEGRITY" ]; then
+              echo "skip: ${{ matrix.package }}@${VERSION} ya está en registry con integridad idéntica ($LOCAL_INTEGRITY)"
+            else
+              echo "ERROR: ${{ matrix.package }}@${VERSION} existe en registry pero integridad difiere"
+              echo "  local:    $LOCAL_INTEGRITY"
+              echo "  registry: $REGISTRY_INTEGRITY"
+              exit 1
+            fi
           fi
         # AUTENTICACIÓN — dos modos soportados, en orden de preferencia:
         #
@@ -133,7 +143,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # ─────────────────────────────────────────────────────────────────────────
-  # VERIFICACIÓN POST-PUBLICACIÓN: después de que los 9 jobs terminen, comprueba
+  # VERIFICACIÓN POST-PUBLICACIÓN: después de que los 6 jobs terminen, comprueba
   # en el registry que cada paquete quedó en la versión esperada y que
   # `dist-tags.latest` apunta a ella (con reintentos por propagación).
   # ─────────────────────────────────────────────────────────────────────────
@@ -149,5 +159,5 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Verify all 9 packages on the registry
+      - name: Verify all 6 packages on the registry
         run: node scripts/verify-release.mjs --retries 8 --retry-delay 5000

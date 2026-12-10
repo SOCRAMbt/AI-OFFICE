@@ -203,6 +203,17 @@ export function matchesScope(relativePath: string, globs: string[]): boolean {
     if (glob === "**" || glob === "***") return true
     const g = normalizeGlob(glob)
     if (g === "**") return true
+    // Entradas de directorio: "dir/" matchea el propio directorio y todo
+    // lo que está debajo de él (matching por prefijo de ruta, no substring).
+    if (g.endsWith("/")) {
+      const base = g.slice(0, -1)
+      return normalized === base || normalized.startsWith(base + "/")
+    }
+    // Entradas literales sin metacaracteres: matching por prefijo de ruta
+    // (una ruta literal autoriza el archivo exacto y todo bajo su carpeta).
+    if (!/[*?[\]]/.test(g)) {
+      return normalized === g || normalized.startsWith(g + "/")
+    }
     return globToRegex(g).test(normalized)
   })
 }

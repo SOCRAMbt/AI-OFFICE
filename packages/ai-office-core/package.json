@@ -85,6 +85,14 @@
     "sigstore": "^2.0.0",
     "tuf-js": "^2.0.0"
   },
+  "keywords": [
+    "ai-office",
+    "agent-orchestration",
+    "multi-agent",
+    "host-adapter",
+    "cards",
+    "gates"
+  ],
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",
   "repository": {

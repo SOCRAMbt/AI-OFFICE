@@ -15,6 +15,8 @@ jobs:
   typecheck:
     name: TypeCheck (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       matrix:
         node: ['22', '24']
@@ -33,6 +35,8 @@ jobs:
   lint:
     name: Lint (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       matrix:
         node: ['22', '24']
@@ -53,6 +57,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Un test colgado no debe ocupar el runner 6h: lo corta y deja el fallo a la vista.
     timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +85,8 @@ jobs:
     # Hosts retirados (cursor/grok/gemini) NO se instalan y quedan fuera de la matriz.
     name: Smoke ${{ matrix.platform }} (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +111,8 @@ jobs:
   build:
     name: Build All Packages (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       matrix:
         node: ['22', '24']
@@ -121,6 +131,8 @@ jobs:
   packages:
     name: Package ${{ matrix.package }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -130,9 +142,6 @@ jobs:
           - ai-office-host-antigravity
           - ai-office-host-claudecode
           - ai-office-host-codex
-          - ai-office-host-cursor
-          - ai-office-host-gemini
-          - ai-office-host-grok
           - ai-office-host-opencode
     steps:
       - uses: actions/checkout@v5
@@ -153,6 +162,8 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22
@@ -174,6 +185,9 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22
@@ -199,6 +213,8 @@ jobs:
   knip:
     name: Knip Dead Code Check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22
@@ -214,6 +230,8 @@ jobs:
   docs:
     name: Docs Check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22
@@ -231,6 +249,8 @@ jobs:
     needs: [typecheck, lint, test, smoke-hosts, build, coverage, security, knip, docs]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Setup Node 22
@@ -242,7 +262,7 @@ jobs:
         run: npm ci
       - name: Build all packages
         run: npm run build
-      # Verificación de consumidor real: empaqueta los 9 workspaces, los instala
+      # Verificación de consumidor real: empaqueta los 6 workspaces, los instala
       # en un dir vacío y corre `ai-office --version` + `install --platform antigravity`.
       # No publica nada; solo prueba que un consumidor externo puede instalar y usar.
       - name: Verify consumer install (no publish)
@@ -259,9 +279,6 @@ jobs:
             ai-office-host-antigravity \
             ai-office-host-claudecode \
             ai-office-host-codex \
-            ai-office-host-cursor \
-            ai-office-host-gemini \
-            ai-office-host-grok \
             ai-office-host-opencode; do
             echo "::group::npm pack -w ${pkg}"
             npm pack -w "${pkg}" --dry-run --json > "/tmp/${pkg}.pack.json"
@@ -277,9 +294,6 @@ jobs:
             ai-office-host-antigravity \
             ai-office-host-claudecode \
             ai-office-host-codex \
-            ai-office-host-cursor \
-            ai-office-host-gemini \
-            ai-office-host-grok \
             ai-office-host-opencode; do
             npm pack -w "${pkg}" --dry-run --json > "/tmp/${pkg}.verify.json"
             if grep -q 'workspace:' "/tmp/${pkg}.verify.json"; then

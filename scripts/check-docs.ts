@@ -26,9 +26,6 @@ const PUBLIC_PKGS = [
   "ai-office-host-antigravity",
   "ai-office-host-claudecode",
   "ai-office-host-codex",
-  "ai-office-host-cursor",
-  "ai-office-host-gemini",
-  "ai-office-host-grok",
   "ai-office-host-opencode",
 ];
 

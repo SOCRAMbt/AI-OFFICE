@@ -46,6 +46,15 @@
   "publishConfig": {
     "access": "public"
   },
+  "keywords": [
+    "ai-office",
+    "cli",
+    "agent-orchestration",
+    "opencode",
+    "claude-code",
+    "codex",
+    "antigravity"
+  ],
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",
   "repository": {

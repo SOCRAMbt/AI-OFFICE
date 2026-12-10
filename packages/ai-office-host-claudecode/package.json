@@ -39,6 +39,13 @@
   "publishConfig": {
     "access": "public"
   },
+  "keywords": [
+    "ai-office",
+    "claude-code",
+    "host-adapter",
+    "plugin",
+    "anthropic"
+  ],
   "license": "MIT",
   "author": "SOCRAMbt <noreply@github.com>",
   "repository": {

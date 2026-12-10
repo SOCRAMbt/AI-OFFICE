@@ -2,7 +2,7 @@
   "name": "ai-office",
   "private": true,
   "version": "5.0.5",
-  "description": "Universal multi-agent framework for AI coding platforms (OpenCode, Cursor, Codex, Claude Code, Grok, Gemini)",
+  "description": "Universal multi-agent framework for AI coding platforms (OpenCode, Codex, Claude Code, Antigravity)",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -61,7 +61,7 @@
     "verify:release": "npm run build && npm run verify:consumer",
     "verify:consumer:pack": "node scripts/verify-consumer.mjs --pack-only",
     "prepublishOnly": "npm run typecheck && npm run test && npm run build",
-    "clean": "rimraf dist packages/ai-office-cli/dist packages/ai-office-core/dist packages/ai-office-host-claudecode/dist packages/ai-office-host-codex/dist packages/ai-office-host-cursor/dist packages/ai-office-host-gemini/dist packages/ai-office-host-grok/dist packages/ai-office-host-opencode/dist"
+    "clean": "rimraf dist packages/ai-office-cli/dist packages/ai-office-core/dist packages/ai-office-host-claudecode/dist packages/ai-office-host-codex/dist packages/ai-office-host-opencode/dist packages/ai-office-host-antigravity/dist"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

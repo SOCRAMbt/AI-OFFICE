@@ -4,21 +4,16 @@
 
 AI-OFFICE: Multi-platform agent orchestration with Host Adapter Pattern.
 
-**Monorepo**: 9 packages managed with Turborepo
+**Monorepo**: 6 packages managed with Turborepo
 - `ai-office-core` - Platform-agnostic core engine
 - `ai-office-host-opencode` - OpenCode adapter (native)
 - `ai-office-host-claudecode` - Claude Code adapter (native)
 - `ai-office-host-codex` - Codex adapter (native)
 - `ai-office-host-antigravity` - Antigravity adapter (native)
-- `ai-office-host-cursor` - Cursor adapter (RETIRED, declared only)
-- `ai-office-host-grok` - Grok adapter (RETIRED, declared only)
-- `ai-office-host-gemini` - Gemini adapter (RETIRED, declared only)
 - `ai-office-cli` - Unified CLI (`ai-office-cli` on npm, bin `ai-office`)
 
 **Native hosts:** OpenCode, Claude Code, Codex, Antigravity. Any other agent
-uses the `proof-of-done` skill (instructions only). Cursor, Grok and Gemini CLI
-are retired: they have no real headless native surface, so their packages keep
-the `HostAdapter` contract but are not installable.
+uses the `proof-of-done` skill (instructions only).
 
 ## Architecture
 
@@ -87,12 +82,6 @@ npm run smoke
 - **Peer**: `@opencode-ai/plugin`
 - **Contains**: All plugin logic (spawner, mesa render, hooks, tripwire, auto-continuation)
 
-### ai-office-host-cursor
-- **Entry**: `src/CursorAdapter.ts`
-- **Dependencies**: `ai-office-core`, `zod`
-- **Peer**: `vscode`
-- **Status**: RETIRED — declared only, not installable (no headless native surface).
-
 ### ai-office-host-codex
 - **Entry**: `src/CodexAdapter.ts`
 - **Dependencies**: `ai-office-core`, `zod`
@@ -106,16 +95,6 @@ npm run smoke
 - **Entry**: `src/AntigravityAdapter.ts`
 - **Dependencies**: `ai-office-core`, `zod`
 - **CLI**: `agy`
-
-### ai-office-host-grok
-- **Entry**: `src/GrokAdapter.ts`
-- **Dependencies**: `ai-office-core`, `openai`, `zod`
-- **Status**: RETIRED — declared only, not installable.
-
-### ai-office-host-gemini
-- **Entry**: `src/GeminiAdapter.ts`
-- **Dependencies**: `ai-office-core`, `@google/generative-ai`, `zod`
-- **Status**: RETIRED — declared only, not installable. Use Antigravity instead.
 
 ### ai-office-cli
 - **Entry**: `src/index.ts`
@@ -206,16 +185,15 @@ Each package extends base config with:
 ## CI/CD
 
 ### GitHub Actions Matrix
-- **Node**: 20, 22
+- **Node**: 22, 24
 - **OS**: ubuntu-latest, windows-latest, macos-latest
 - **Platforms (native)**: opencode, claude-code, codex, antigravity
-- **Retired (declared, not installable)**: cursor, grok, gemini
 
 ### Gates (All Must Pass)
-1. TypeCheck (Node 20, 22)
-2. Lint (Node 20, 22)
-3. Test (Node 20, 22 × OS × Platform)
-4. Build (Node 20, 22)
+1. TypeCheck (Node 22, 24)
+2. Lint (Node 22, 24)
+3. Test (Node 22, 24 × OS × Platform)
+4. Build (Node 22, 24)
 5. Coverage (≥90% core, ≥80% adapters)
 6. Security (Semgrep)
 7. Knip (dead code)
