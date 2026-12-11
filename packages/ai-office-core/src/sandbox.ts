@@ -201,11 +201,12 @@ export function matchesScope(relativePath: string, globs: string[]): boolean {
   const normalized = relativePath.replace(/\\/g, "/").replace(/^\.\//, "")
   return globs.some((glob) => {
     if (glob === "**" || glob === "***") return true
+    const isDirEntry = glob.endsWith("/")
     const g = normalizeGlob(glob)
     if (g === "**") return true
     // Entradas de directorio: "dir/" matchea el propio directorio y todo
     // lo que está debajo de él (matching por prefijo de ruta, no substring).
-    if (g.endsWith("/")) {
+    if (isDirEntry) {
       const base = g.slice(0, -1)
       return normalized === base || normalized.startsWith(base + "/")
     }
@@ -988,7 +989,7 @@ export function analyzeShellCommand(command: string): ShellCandidate[] {
   for (const m of command.matchAll(INTERPRETER)) {
     const code = unquote(m[2] ?? "")
     const literales = [...code.matchAll(/["']([^"']{2,})["']/g)].map((x) => x[1] ?? "")
-    const paths = literales.filter((s) => s.includes("/") || /\.[A-Za-z0-9]{1,6}$/.test(s))
+    const paths = literales.filter((s) => s.includes("/") || s.includes("\\"))
     const op = `${m[1]} -c`
     if (paths.length === 0) {
       add(undefined, op, true, { path: ".", reason: `interpreter eval: ${m[1]}` })
