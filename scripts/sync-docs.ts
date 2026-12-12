@@ -12,6 +12,8 @@
  *
  * Eso es lo que hace `--check`: recalcula los hechos, los compara con lo
  * que dice la documentacion y sale con codigo 1 si hay diferencia.
+ * 
+ * Genera en INGLÉS y usa `ai-office-cli` (no `ai-office`).
  */
 
 import fs from "node:fs/promises"
@@ -110,10 +112,10 @@ async function main() {
           anterior.divisionList.join(",") !== refreshed.divisionList.join(",")
         if (cambio) {
           await writeCatalogSnapshot(projectRoot, refreshed)
-          console.log(`  docs/catalog-facts.json: refrescado (${refreshed.agents} agentes)`)
+          console.log(`  docs/catalog-facts.json: refrescado (${refreshed.agents} agents)`)
         }
       } catch {
-        console.log("  docs/catalog-facts.json: no se pudo reescanear el catálogo")
+        console.log("  docs/catalog-facts.json: no se pudo reescanear el catalogo")
       }
     }
   }
@@ -124,7 +126,7 @@ async function main() {
   console.log(`  hooks:   ${facts.hooks}`)
   console.log(`  plugin:  @opencode/plugin@${facts.pluginApi.version}`)
   if (facts.catalog) {
-    console.log(`  catalogo: ${facts.catalog.agents} agentes en ${facts.catalog.divisions} divisiones`)
+    console.log(`  catalogo: ${facts.catalog.agents} agents in ${facts.catalog.divisions} divisions`)
   } else {
     console.log(`  catalogo: no disponible`)
   }

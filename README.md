@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner.svg">
   <img src="docs/assets/banner.svg" width="880" alt="AI-OFFICE — a team of AI agents that can't say 'done' until the tests pass" />
 </picture>
 
@@ -15,9 +15,8 @@
 > A multi-agent orchestrator where **no task closes until build, tests and security gates actually pass** — with evidence saved on disk.
 
 [![npm](https://img.shields.io/npm/v/ai-office-cli?color=cb3837&label=npm&style=for-the-badge&logo=npm&logoColor=white)](https://www.npmjs.com/package/ai-office-cli)
-[![CI](https://img.shields.io/github/actions/workflow/status/SOCRAMbt/ai-office/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/SOCRAMbt/ai-office/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/marcos2710/AI-OFFICE-audit/ci.yml?style=for-the-badge&logo=github&label=CI)](https://github.com/marcos2710/AI-OFFICE-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/SOCRAMbt/ai-office?style=for-the-badge&color=ffd33d&logo=github)](https://github.com/SOCRAMbt/ai-office/stargazers)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 
 <!-- BEGIN GENERATED: facts -->
@@ -40,8 +39,8 @@
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/demo-light.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/demo.gif">
   <img src="docs/assets/demo.gif" width="880" alt="Agent claims done → test gate fails → team fixes it → gate passes" />
 </picture>
 
@@ -71,7 +70,7 @@ ai-office install
 Then, inside your agent:
 
 ```
-/office add input validation to the signup form
+ai-office run "add input validation to the signup form"
 ```
 
 **No task turns green until its gates pass**, and every acceptance criterion leaves evidence under `.oficina/artifacts/`.
@@ -84,10 +83,10 @@ Native hosts orchestrate the host's own CLI/plugin — AI-OFFICE never calls a m
 
 | Agent | Status | How it plugs in |
 |:---|:---:|:---|
-| **OpenCode** | ✅ Stable | Native plugin |
-| **Claude Code** | ✅ Native | `.claude-plugin/plugin.json` + skills, agents, commands, hooks (CLI `claude`) |
-| **Codex** | ✅ Native | `.codex-plugin/plugin.json` + skills, hooks (CLI `codex`) |
-| **Antigravity** | ✅ Native (new) | `plugin.json` + skills, rules, agents, hooks (CLI `agy`) |
+| **OpenCode** | ✅ **Stable** | Native plugin |
+| **Claude Code** | 🟡 **Beta** | `.claude-plugin/plugin.json` + skills, agents, commands, hooks (CLI `claude`) |
+| **Codex** | 🟡 **Beta** | `.codex-plugin/plugin.json` + skills, hooks (CLI `codex`) |
+| **Antigravity** | 🟡 **Beta** | `plugin.json` + skills, rules, agents, hooks (CLI `agy`) |
 | **Any agent** | ✅ | `proof-of-done` skill (instructions only) |
 
 > **Retired:** Cursor, Grok (xAI) and Gemini CLI are no longer listed as supported. They have no real headless native surface (Cursor is config-only; Grok and Gemini expose only a model API, which AI-OFFICE deliberately does not call). Use the `proof-of-done` skill with them instead.
@@ -98,6 +97,7 @@ Native hosts orchestrate the host's own CLI/plugin — AI-OFFICE never calls a m
 ```bash
 npx ai-office-cli install --platform opencode
 ```
+
 Restart OpenCode and run `/office <task>`.
 </details>
 
@@ -107,7 +107,8 @@ Restart OpenCode and run `/office <task>`.
 ```bash
 npx ai-office-cli install --platform claude-code
 ```
-Run `/office <task>` in any session.
+
+Run `ai-office run "<task>"` in any session.
 </details>
 
 <details>
@@ -116,6 +117,7 @@ Run `/office <task>` in any session.
 ```bash
 npx ai-office-cli install --platform codex
 ```
+
 Then ask Codex to use the `ai-office` skill, or run `ai-office run "add input validation"`.
 </details>
 
@@ -125,6 +127,7 @@ Then ask Codex to use the `ai-office` skill, or run `ai-office run "add input va
 ```bash
 npx ai-office-cli install --platform antigravity
 ```
+
 </details>
 
 <details>
@@ -133,6 +136,7 @@ npx ai-office-cli install --platform antigravity
 ```bash
 npx skills add SOCRAMbt/ai-office --skill proof-of-done
 ```
+
 Lightweight: rules only, no gates engine.
 </details>
 
@@ -148,118 +152,45 @@ flowchart LR
     D --> E{"Gates: build · tests · secrets"}
     E -- "fail" --> C
     E -- "pass" --> F["Done + evidence in .oficina/"]
-
-    style A fill:#4f46e5,stroke:#4f46e5,color:#fff
-    style F fill:#16a34a,stroke:#16a34a,color:#fff
-    style E fill:#d97706,stroke:#d97706,color:#fff
 ```
 
-| Role | What it does |
-|:---|:---|
-| **Commander** | Splits the goal into small cards and picks specialists from a 258-role catalog |
-| **Specialists** | Implement within strict scope — one card, one agent, one artifact |
-| **Reviewer** | A *different* agent checks every card against its acceptance criteria |
-| **Gates** | Real commands (`npm test`, `tsc`, secret scan) — exit code 0 or the card goes back |
-| **Evidence** | Every criterion gets proof saved to `.oficina/artifacts/` |
+## Why AI-OFFICE?
 
----
-
-## Why not just one agent?
-
-| | Single agent | AI-OFFICE |
-|:---|:---|:---|
-| Says "done" when tests fail | Often | **Blocked by gates** |
-| Independent review | No | **Required** |
-| Audit trail | Chat history | **Evidence files per criterion** |
-| Scope enforcement | Honor system | **Guard rejects out-of-scope writes** |
-| Token cost | 1× | ~2–3× (be honest) |
-
----
-
-## What you get
-
-| Feature | Description |
-|:---|:---|
-| 🎯 **Commander** | Decomposes goals into verifiable cards with acceptance criteria |
-| 🔍 **Independent review** | Reviewer ≠ implementer — enforced by the engine |
-| ⚡ **Quality gates** | Build, typecheck, lint, tests, secrets, diff — real exit codes |
-| 📋 **Evidence graph** | Every criterion needs proof before a card can close |
-| 🛡️ **Scope guard** | Agents can't write outside their authorized files |
-| 💬 **Message bus** | Agents request help, decline, and coordinate on disk |
-| 🔄 **Recovery** | Resume after crash — state persisted in `.oficina/` |
-| 🧪 **Proof-of-done skill** | Lightweight version for any agent, no gates engine needed |
-
----
-
-## Commands
-
-| Command | What it does |
-|:---|:---|
-| `/office <task>` | Full team run |
-| `/office lite <task>` | One implementer + one reviewer |
-| `/office --max-parallel-agents 2 <task>` | Cap the team to 2 active workers (the coordinator does not count toward the cap) |
-| `ai-office run "<task>"` | Run a task from the CLI without the slash command |
-| `ai-office report` | Shareable report card of the last run |
-
-The active-worker cap defaults to **2** when `--max-parallel-agents` is not given (`--maxagents N` is a deprecated alias for the same field). The coordinator is always excluded from the count, so `--max-parallel-agents 2` means two workers plus you.
-
----
-
-## FAQ
-
-<details>
-<summary><b>Does it work offline / with local models?</b></summary>
-
-Yes. AI-OFFICE is model-agnostic — it orchestrates whatever agent you point it at. Local models work as long as the agent supports tool calls.
-</details>
-
-<details>
-<summary><b>How much more does it cost in tokens?</b></summary>
-
-Roughly 2–3× a single-agent run, because of the reviewer pass and gate retries. The `/office lite` mode keeps it closer to 1.5×.
-</details>
-
-<details>
-<summary><b>Is my code sent anywhere?</b></summary>
-
-No. Everything runs locally. The only network calls are the ones your agent already makes to its LLM provider.
-</details>
-
-<details>
-<summary><b>What languages and frameworks does it support?</b></summary>
-
-Any. AI-OFFICE doesn't care about your stack — it runs your build and test commands and checks the exit codes.
-</details>
-
-<details>
-<summary><b>Can I use it without installing anything?</b></summary>
-
-Yes. The `proof-of-done` skill is a set of rules you can drop into any agent's context. No gates engine — just the discipline.
-</details>
-
----
+| Problem | AI-OFFICE Solution |
+|---------|-------------------|
+| Agents say "done" but tests fail | Gates: build, typecheck, lint, test, security, diff — **all must pass** |
+| No evidence of what was done | Every card saves artifacts: `handoff.md`, `evidence.md`, `review.md`, `gates.md` |
+| Agents step on each other | Leases + tripwire: exclusive locks + post-command detection |
+| No shared memory | Bus + state + cards + roster persist in `.oficina/` |
+| Hallucinated "done" | `evidence-required-before-done` invariant: fail-closed |
 
 ## Roadmap
 
-- [x] Core engine: state machine, cards, gates, bus, leases, recovery
-- [x] OpenCode native plugin (stable)
-- [x] Native hosts: Claude Code, Codex, Antigravity
-- [x] Unified CLI with auto-detect
-- [x] Evidence graph per acceptance criterion
-- [x] Cost tracking and budget enforcement
-- [ ] MCP server (`@ai-office/mcp`) — single implementation for all agents
-- [ ] Benchmark suite with real (non-simulated) results
+- [ ] Real-host verification for Claude Code, Codex, Antigravity
+- [ ] HostAdapter contract auto-documentation
+- [ ] More built-in specialist roles
 
 ---
 
-## Contributing
+## What this is NOT
 
-Bugs and ideas → [issues](https://github.com/SOCRAMbt/ai-office/issues) · Dev setup → [DEVELOPING.md](DEVELOPING.md)
+- ❌ Not an LLM framework — doesn't call model APIs
+- ❌ Not a prompt library — it's an orchestration engine
+- ❌ Not a chat interface — works inside your host (OpenCode, Claude Code, etc.)
 
-Good first issues → [label](https://github.com/SOCRAMbt/ai-office/labels/good%20first%20issue)
+## Privacy
+
+AI-OFFICE does not operate its own backend nor send your code to an AI-OFFICE service. Your host agent may send prompts, code, and context to its model provider, depending on the host and provider.
+
+## Links
+
+- [CHANGELOG](CHANGELOG.md)
+- [Documentation](docs/)
+- [Security Policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
 
 ---
 
 <div align="center">
-<sub>MIT · Built in Buenos Aires · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="SECURITY.md">Security</a> · <a href="docs/GARANTIAS.md">Guarantees</a></sub>
+<sub>AI-OFFICE — Universal multi-agent orchestration for OpenCode, Claude Code, Codex and Google Antigravity.</sub>
 </div>

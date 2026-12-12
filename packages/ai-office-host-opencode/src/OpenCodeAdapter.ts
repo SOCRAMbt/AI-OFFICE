@@ -700,7 +700,35 @@ export class OpenCodeAdapter implements HostAdapter {
       }
 
       const scope = await this.scopeOf(String(ev.sessionID));
-      if (!scope) return;
+      if (!scope) {
+        // Si hay una corrida activa con cards pendientes, el coordinador no debe
+        // editar archivos directamente: debe despachar subagentes con oficina_dispatch.
+        if (FILE_WRITE_TOOLS.has(tool) && this.enforceScope) {
+          try {
+            const dir = this.sessionDirCache.get(String(ev.sessionID)) ?? process.cwd();
+            const { existsSync, readFileSync } = await import('node:fs');
+            const pathMod = await import('node:path');
+            const statePath = pathMod.join(dir, '.oficina', 'state.json');
+            if (existsSync(statePath)) {
+              const st = JSON.parse(readFileSync(statePath, 'utf8')) as {
+                status?: string;
+                cards?: Record<string, { state?: string }>;
+              };
+              const hasPending = Object.values(st.cards ?? {}).some(
+                (c) => c.state !== 'done' && c.state !== 'cancelled',
+              );
+              if (st.status === 'running' && hasPending) {
+                throw new Error(
+                  '[OFICINA] Sos el coordinador: no edites archivos directamente mientras la corrida está activa. Usá oficina_dispatch para desplegar los subagentes y que ellos trabajen las cards en la mesa.',
+                );
+              }
+            }
+          } catch (err) {
+            if (err instanceof Error && err.message.startsWith('[OFICINA]')) throw err;
+          }
+        }
+        return;
+      }
 
       if (FILE_WRITE_TOOLS.has(tool)) {
         for (const rawPath of extractPaths(tool, input)) {

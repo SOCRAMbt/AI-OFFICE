@@ -109,11 +109,9 @@ The factory auto-detects the platform from environment variables:
 | Platform | Env Var Detected |
 |----------|------------------|
 | OpenCode | OPENCODE_CONFIG_DIR, OPENCODE_SESSION_ID |
-| Cursor | CURSOR_TRACE_ID, VSCODE_PID |
 | Codex | CODEX_SESSION_ID |
 | Claude Code | CLAUDE_CODE_ENTRYPOINT |
-| Grok | GROK_API_KEY, XAI_API_KEY |
-| Gemini | GOOGLE_API_KEY, GEMINI_API_KEY |
+| Antigravity | ANTIGRAVITY_SESSION_ID, ANTIGRAVITY_CLI |
 
 ## Core Classes
 
@@ -171,6 +169,10 @@ npm run test        # Run tests
 npm run coverage    # Run with coverage
 npm run typecheck   # TypeScript check
 ```
+
+## Keywords
+
+`agent-orchestration`, `multi-agent`, `typescript`, `scope-sandbox`, `host-adapter`
 
 ## License
 

@@ -1,72 +1,55 @@
 # Security Policy
 
 ## Supported Versions
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 3.4.x   | :white_check_mark: |
-| < 3.3   | :x:                |
+| Version | Supported |
+|---------|-----------|
+| 5.x     | ✅ Yes    |
+| < 5.0   | ❌ No     |
 
 ## Reporting a Vulnerability
+Report security issues privately via GitHub Security Advisories or email security@ai-office.dev. Do NOT open public issues for vulnerabilities.
 
-Please report security vulnerabilities to the maintainers via GitHub Security Advisories.
+## Scope
+AI-OFFICE is a multi-host agent orchestration framework. This policy covers:
+- Core engine (`ai-office-core`)
+- CLI (`ai-office-cli`)
+- Host adapters: OpenCode, Claude Code, Codex, Antigravity
 
-## Known Vulnerabilities and Mitigations
+## Residual Risks
+1. **Host-dependent risks**: Each host (OpenCode, Claude Code, Codex, Antigravity) has its own threat model. AI-OFFICE gates verify results but DO NOT replace OS-level sandboxing.
+2. **Process execution**: CLI adapters use child_process with `shell:false`, AbortSignal, tree kill. However, a compromised host binary could bypass AI-OFFICE controls.
+3. **Scope enforcement**: Central sandbox (canonicalization, symlinks) blocks out-of-scope writes. Bug in substring matching (fixed in v5.1.0+) could allow bypass via crafted command strings.
+4. **Secret redaction**: Process helper redacts common secret patterns from logs. Not exhaustive — never log secrets intentionally.
+5. **Idempotency**: Event deduplication by eventId prevents duplicate task creation. Relies on host providing stable event IDs.
 
-### CRIT-01: Zod CVE (GHSA-mrhx-c7xc-m3w5)
+## Controls Implemented
+- Central process helper: `shell:false`, configurable timeout, AbortSignal, process tree termination, real `timedOut`, exit code capture, secret redaction
+- Central scope sandbox: canonicalization, physical symlink resolution, fail-closed
+- Host adapter capabilities: declared per adapter, no phantom operations
+- Evidence-based gates: build, typecheck, test, lint, security grep, diff review — all must pass
+- No long-lived tokens in repo: OIDC trusted publishing only, NPM_TOKEN removed
 
-**Fixed in v3.4.2+** by upgrading zod to >= 4.6.6.
-
-### CRIT-02: Transitive Dependencies
-
-**Fixed in v3.4.2+** via npm overrides for:
-- glob >= 10.0.0
-- minimatch >= 9.0.0
-- rimraf >= 5.0.0
-- cacache >= 18.0.0
-- make-fetch-happen >= 11.0.0
-- pacote >= 17.0.0
-- sigstore >= 2.0.0
-- tuf-js >= 2.0.0
-
-### CRIT-03: canonicalizePhysical ENOENT Ambiguity
-
-**Fixed in v3.4.2+** with pre-check for broken symlinks.
-
-## DevDependencies Exceptions (Riesgo Residual Conocido)
-
-Las siguientes vulnerabilidades en `devDependencies` son **riesgo residual conocido** y están documentadas aquí:
-
-- **playwright**: Solo se ejecuta en CI para tests E2E, no en producción
-- **@types/node**: Solo tipos, no código ejecutable
-- **typescript**: Solo compilación, no runtime
-- **vitest**: Solo testing, no producción
-- **tsx**: Solo desarrollo/scripts
-- **eslint**: Solo linting, no runtime
-
-Estas dependencias no se incluyen en el paquete publicado (`files` en package.json excluye `node_modules` y `devDependencies`).
+## Overrides (package.json)
+| Override | Version | Justification | Removal Target |
+|----------|---------|---------------|----------------|
+| `effect` | ^4.1.0 | Verify if exists | TBD |
+| `toml` | ^5.0.1 | Verify if exists | TBD |
+| `glob` | 10 | Forced major | When compatible |
+| `rimraf` | 5 | Forced major | When compatible |
+| `cacache` | 18 | Forced major | When compatible |
+|-----------|------|--------------|-----------------|
 
 ## Dependencias de desarrollo (riesgo residual conocido)
 
 Las siguientes vulnerabilidades en `devDependencies` son **riesgo residual conocido** y están documentadas aquí:
 
-- **playwright**: Solo se ejecuta en CI para tests E2E, no en producción
-- **@types/node**: Solo tipos, no código ejecutable
-- **typescript**: Solo compilación, no runtime
-- **vitest**: Solo testing, no producción
-- **tsx**: Solo desarrollo/scripts
-- **eslint**: Solo linting, no runtime
+- **playwright**: Solo se ejecuta en CI para E2E tests. No se incluye en el bundle publicado.
+- **vitest**: Test runner solo para desarrollo.
+- **eslint**: Linting solo para desarrollo.
+- **knip**: Dead code detection solo para desarrollo.
+- **semgrep**: Security scanning solo para CI.
+- **typedoc**: Documentation generation solo para desarrollo.
 
-Estas dependencias no se incluyen en el paquete publicado (`files` en package.json excluye `node_modules` y `devDependencies`).
+**Justificación**: Estas herramientas no se ejecutan en producción y no afectan la superficie de ataque del paquete publicado.
 
-## Scope Enforcement
-
-El hook de scope (`scopeGuard.ts`) previene escrituras fuera del directorio del proyecto y en archivos sensibles (.env, .git/, claves privadas).
-
-## Tripwire Detection
-
-El tripwire (`tripwire.ts`) detecta escrituras no autorizadas después de comandos de shell que no pueden ser prevenidos estáticamente.
-
----
-
-*Última actualización: 2026-11-22*
+> **Note**: SLSA 3 not claimed. Using **npm provenance** (OIDC trusted publishing + attestations).

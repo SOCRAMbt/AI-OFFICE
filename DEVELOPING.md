@@ -1,92 +1,84 @@
-# Desarrollando AI-OFFICE
+# Developing AI-OFFICE
 
-## Setup rápido
+## Prerequisites
+- Node.js ≥ 22 (LTS)
+- pnpm ≥ 9 (or npm ≥ 10)
+- Git
 
+## Quick Start
 ```bash
-git clone https://github.com/SOCRAMbt/AI-OFFICE.git
-cd AI-OFFICE
+git clone https://github.com/marcos2710/AI-OFFICE-audit
+cd AI-OFFICE-audit
 npm ci
 npm run build
-npm test
+npm run test
 ```
 
-## Comandos útiles
-
-| Comando | Qué hace |
-|---------|----------|
-| `npm run typecheck` | TypeScript strict mode |
-| `npm test` | 444 tests (27 suites) |
-| `npm run build` | Compila a `dist/` |
-| `npm run docs:check` | Verifica sincronía docs ↔ código |
-| `npm run bench:selection` | Benchmark del matcher de agentes |
-| `npm run coverage` | Cobertura (solo Ubuntu Node 24) |
-
-## Estructura clave
-
+## Monorepo Structure
 ```
-src/
-├── v2.ts              # Entry point OpenCode v2 (principal)
-├── v1.ts              # Entry point legacy OpenCode v1
-├── cli.ts             # CLI `oficina`
-├── core/
-│   ├── sandbox.ts     # Resolución de paths + scope (P0 Windows 8.3)
-│   ├── scopeGuard.ts  # Hook enforcement de scope (fail-closed)
-│   ├── tripwire.ts    # Detección post-comando (incomplete reporting)
-│   ├── office.ts      # Fachada principal
-│   ├── paths.ts       # Fallback .oficina/ global (colisión possible)
-│   └── ...
-├── hooks/
-│   └── scopeGuard.ts  # createScopeGuardHook + resolveScopeCard
-└── tools/             # 18 tools oficina_*
+ai-office-audit/
+├── packages/
+│   ├── ai-office-core              # Core engine (ZERO platform deps)
+│   ├── ai-office-cli               # Unified CLI (bin: ai-office)
+│   ├── ai-office-host-opencode     # OpenCode adapter (Stable)
+│   ├── ai-office-host-claudecode   # Claude Code adapter (Beta)
+│   ├── ai-office-host-codex        # Codex adapter (Beta)
+│   └── ai-office-host-antigravity  # Antigravity adapter (Preview)
+├── .github/workflows/              # CI/CD
+├── docs/                           # Documentation
+└── .agents/skills/                 # Vendorized skills (excluded from npm)
 ```
 
-## Tests nuevos (hardening P1/P2)
+## Commands
+| Command | Description |
+|---------|-------------|
+| `npm run build` | Build all 6 packages (Turbo) |
+| `npm run typecheck` | TypeScript strict check all |
+| `npm run lint` | ESLint (flat config) all |
+| `npm run test` | Vitest all packages (555+ tests) |
+| `npm run test:watch` | Watch mode |
+| `npm run coverage` | Coverage report |
+| `npm run docs:check` | Verify docs sync |
+| `npx knip` | Dead code detection |
+| `npm run smoke` | Quick integration test |
 
-| Archivo | Qué prueba |
-|---------|------------|
-| `tests/scopeGuard.test.ts` | Fail-closed en loadState/parent resolution falla |
-| `tests/tripwire.test.ts` | Incomplete inspection reporting (truncated, errors) |
-| `tests/sandbox-83.test.ts` | Windows 8.3 alias handling (GitHub Actions) |
-
-## Flujo de trabajo
-
-1. **Branch** desde `main`
-2. **Cambios mínimos** + tests de regresión
-3. `npm run typecheck && npm test && npm run build && npm run docs:check`
-4. **PR** con descripción del defecto + fix + tests
-5. CI matrix: Ubuntu/Windows × Node 22/24 + docs + smoke + install-verify
-
-## Benchmark de selección (reproducible)
-
+## Running a Single Host
 ```bash
-git clone --depth 1 https://github.com/msitarzewski/agency-agents.git ../agency-agents
-AGENCY_ROOT=../agency-agents npm run bench:selection
+# OpenCode (native plugin)
+npx ai-office install --platform opencode
+# Then in OpenCode: /office "your task"
+
+# Claude Code (copies plugin files)
+npx ai-office install --platform claude-code
+
+# Codex (copies plugin + marketplace.json)
+npx ai-office install --platform codex
+
+# Antigravity (copies plugin)
+npx ai-office install --platform antigravity
 ```
 
-- Catálogo fijado en `benchmarks/selection/RESULTADOS.md` (fingerprint SHA-256)
-- 21 tareas, 258 agentes, 18 divisiones
-- Target: hit@1 ≥ 60%, completo > keywords
+## Testing
+- Unit: `npm run test` (all packages)
+- E2E per host: `npm run test:e2e:opencode` etc. (SKIP if binary missing)
+- Coverage: `npm run coverage` (core 90%, adapters 80%)
 
-## Debugging local
+## Release Process
+1. Changeset: `npx changeset` → `npx changeset version`
+2. Merge to main → CI must pass
+3. Tag: `git tag vX.Y.Z && git push origin vX.Y.Z`
+4. `publish.yml` publishes via OIDC (no NPM_TOKEN)
+5. Verify provenance on npm
 
-```bash
-# Ver tráfico GitHub (requiere GH_TOKEN con scope repo)
-GH_TOKEN=xxx node -e "
-  const r = await fetch('https://api.github.com/repos/SOCRAMbt/AI-OFFICE/traffic/views', {headers:{Authorization:'Bearer '+process.env.GH_TOKEN}});
-  console.log(await r.json());
-"
-```
+## Debugging
+- Logs: `DEBUG=oficina:* npx ai-office ...`
+- State: `.oficina/state.json`
+- Artifacts: `.oficina/artifacts/<card-id>/`
 
-## Convenciones
-
-- **Fail-closed**: errores de verificación = bloqueo (no warning silencioso)
-- **No secrets en logs**: tripwire redacts valores sensibles
-- **Idempotencia**: `writeAtomic` + `safeId` + locks de directorio
-- **Evidencia > narrativa**: tests adversariales, no happy paths
-
-## Áreas pendientes (P2)
-
-- [ ] Paths fallback collision (hash canónico en `src/core/paths.ts`)
-- [ ] State corruption recovery (distinguir JSON corrupto vs esquema desconocido)
-- [ ] Benchmark dataset inmutable (fijar commit agency-agents en CI)
-- [ ] Security.md policy
+## Common Issues
+| Issue | Solution |
+|-------|----------|
+| `npm ci` fails | Delete `node_modules` + `package-lock.json`, re-run |
+| Type errors after edit | `npm run build` (rebuilds dist) |
+| Scope guard blocks valid path? | Check `card.scope.mayTouch` includes directory with `/` suffix |
+| Tests flaky on macOS | Path normalization (`/var` vs `/private/var`) — see T-06 |

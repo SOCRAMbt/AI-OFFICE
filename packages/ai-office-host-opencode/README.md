@@ -1,34 +1,46 @@
 # ai-office-host-opencode
 
-OpenCode adapter for AI-OFFICE (Host Adapter Pattern).
+OpenCode native plugin for AI-OFFICE.
 
-## Install
+## Overview
+
+This package provides the native OpenCode plugin for AI-OFFICE. It implements the HostAdapter interface using the official `@opencode/plugin` SDK v2.
+
+## Features
+
+- **Native plugin** — loads as `~/.config/opencode/plugins/oficina.js`
+- **18 tools registered** — full AI-OFFICE toolset
+- **7 hooks** — PreToolUse, PostToolUse, Stop, scope-check, tripwire, auto-continuation
+- **Zero config** — auto-detects OpenCode session
+
+## Installation
+
+Installed automatically via `ai-office-cli`:
+
 ```bash
-npx ai-office-cli install --platform=opencode
+npx ai-office-cli install --platform opencode
 ```
 
-## Configuration
-- Env: `OPENCODE_CONFIG_DIR`, `OPENCODE_SESSION_ID` (session/detection only — no provider API keys)
-- Workspace: project root
+## Architecture
 
-## Usage
-```bash
-ai-office run "prompt"
-```
+Implements `HostAdapter` from `ai-office-core` using `@opencode/plugin` v2:
 
-## Plugin SDK
-This adapter targets the canonical OpenCode plugin SDK **`@opencode/plugin` v2**
-(`Plugin.define({ id, setup(ctx) })`). The legacy `@opencode-ai/plugin` (v1) package
-is no longer a peer, dev, or override dependency. See the
-[V1 → V2 migration guide](https://opencode.ai/docs/build/plugins/migrate-v1) if you
-are porting an old plugin.
+- `ctx.tool.transform` — registers 18 tools
+- `ctx.tool.hook("execute.before")` — scope guard + tripwire arm
+- `ctx.tool.hook("execute.after")` — tripwire check
+- `ctx.permission.hook("evaluate")` — deny at framework level
+- `ctx.session.hook("context")` — state travels with each call
+- `ctx.session.hook("compaction")` — state survives compaction
+- `ctx.event.subscribe` — auto-continuation + cost tracking
 
-## API
-Implements all 14 `HostAdapter` methods: createSession, promptSession, getAvailableTools, checkScope, spawnSubagent, getSubagentResult, getModel, setModel, initialize, shutdown, readFile, writeFile, execCommand.
+## Entry Point
 
-## Troubleshooting
-- OpenCode ctx not available in tests â†’ use mock factory (see tests/OpenCodeAdapter.test.ts).
+The plugin installs to `~/.config/opencode/plugins/oficina.js` (ESM) which resolves `ai-office-host-opencode` at runtime.
 
-## Links
-- [Migration guide](../../docs/migration-guide.md)
-- [Issues](https://github.com/SOCRAMbt/AI-OFFICE/issues)
+## Keywords
+
+`opencode`, `plugin`, `agent-orchestration`, `multi-agent`, `typescript`
+
+## License
+
+MIT

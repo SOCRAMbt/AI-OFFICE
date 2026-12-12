@@ -24,6 +24,8 @@ export type {
   CardType,
   CatalogAgent,
   CatalogMatch,
+  ExecutionResult,
+  ExecutionStatus,
   Ficha,
   GatePhaseResult,
   GateResult,
@@ -31,7 +33,7 @@ export type {
   OfficeState,
   Roster,
   RosterEntry,
-} from './types.js';
+} from "./types.js";
 
 export type { RolePanel } from './catalog.js';
 // ScopePolicy is already exported from sandbox.js below
