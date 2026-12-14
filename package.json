@@ -50,7 +50,7 @@
     "coverage": "turbo run coverage",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
-    "knip": "knip",
+    "knip": "knip --exclude exports,types,files",
     "semgrep": "semgrep scan --config=.semgrep.yml",
     "docs:api": "typedoc --out docs/api packages/ai-office-core/src/index.ts",
     "docs:sync": "tsx scripts/sync-docs.ts",

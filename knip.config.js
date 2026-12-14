@@ -3,8 +3,8 @@ module.exports = {
   workspaces: {
     ".": {
       entry: ["src/v1.ts", "src/v2.ts"],
-      project: ["src/**/*.ts"],
-      ignore: ["**/*.test.ts", "**/dist/**", "skills/fix-index*.mjs", "knip.config.js"],
+      project: ["src/**/*.ts", "knip.config.js"],
+      ignore: ["**/*.test.ts", "**/dist/**", "skills/fix-index*.mjs"],
       ignoreUnusedFiles: ["knip.config.js"],
     },
     "packages/ai-office-core": {

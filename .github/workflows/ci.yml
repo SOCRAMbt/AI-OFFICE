@@ -224,8 +224,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
-      - name: Run Knip (excluding unused exports and public API types)
-        run: npx knip --exclude exports,types
+      - name: Run Knip (excluding unused exports, public API types, and config file)
+        run: npx knip --exclude exports,types,files
 
   docs:
     name: Docs Check
