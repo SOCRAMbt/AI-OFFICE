@@ -32,7 +32,7 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@opencode/plugin": "^2.3.2"
+    "@opencode/plugin": "^2.6.7"
   },
   "peerDependenciesMeta": {
     "@opencode/plugin": {
@@ -40,8 +40,8 @@
     }
   },
   "devDependencies": {
-    "@opencode/plugin": "^2.3.2",
-    "@types/node": "^26.6.6",
+    "@opencode/plugin": "^2.6.7",
+    "@types/node": "^26.6.12",
     "typescript": "^6.0.3",
     "vitest": "^5.0.5"
   },
