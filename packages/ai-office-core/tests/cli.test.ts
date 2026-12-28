@@ -78,7 +78,7 @@ describe("CLI", () => {
     expect(stdout).toContain("Tablero")
   })
 
-  it("install copia skill, agentes y comando", async () => {
+  it("install copia skill, agentes y comandos OpenCode en inglés y español", async () => {
     const target = path.join(tmp, "opencode")
     const { stdout, code } = await cli(["install", "--platform", "opencode", "--target", target, "--json"])
     expect(code).toBe(0)
@@ -87,7 +87,12 @@ describe("CLI", () => {
     expect(payload.skipped).toHaveLength(0)
 
     expect(await fs.stat(path.join(target, "skills", "oficina", "SKILL.md"))).toBeTruthy()
-    expect(await fs.stat(path.join(target, "commands", "oficina.md"))).toBeTruthy()
+    const englishCommand = await fs.readFile(path.join(target, "commands", "office.md"), "utf8")
+    const spanishCommand = await fs.readFile(path.join(target, "commands", "oficina.md"), "utf8")
+    expect(englishCommand).toContain("description: Open the AI-OFFICE")
+    expect(englishCommand).toContain("Load the `oficina` skill")
+    expect(spanishCommand).toContain("description: Abrir la Oficina")
+    expect(spanishCommand).toContain("Cargá la skill `oficina`")
     expect(await fs.stat(path.join(target, "plugins", "oficina.js"))).toBeTruthy()
 
     const agents = await fs.readdir(path.join(target, "agents"))
