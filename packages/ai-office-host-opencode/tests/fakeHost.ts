@@ -164,7 +164,8 @@ export async function fakeHost(files: Record<string, string> = {}, reuse?: FakeH
     shutdown,
     async cleanup() {
       await shutdown()
-      rmSync(dir, { recursive: true, force: true })
+      // The adapter may still be writing: retry instead of failing on ENOTEMPTY.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     },
   }
 }
