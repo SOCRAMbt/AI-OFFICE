@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI-OFFICE — Test gates and agent limits for AI coding agents</title>
-<meta name="description" content="AI-OFFICE (ai-office-cli) adds a test gate and subagent limits to Claude Code, and task cards, gates and evidence to OpenCode. Codex and Antigravity plugins are beta and instructions only. MIT, open source." />
+<meta name="description" content="AI-OFFICE (ai-office-cli) adds a test gate and subagent limits to Claude Code, and task cards, gates and evidence to OpenCode. Codex and Antigravity have the same office in beta, tested only against a simulated host. MIT, open source." />
 <meta name="keywords" content="opencode, ai-office-cli, multi-agent, agent orchestration, ai agents, developer tools, opencode plugin, claude code, codex, antigravity" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="AI-OFFICE — Test gates and agent limits for AI coding agents" />
@@ -88,7 +88,7 @@
   <div class="container">
     <div class="badge-pill">● main (unreleased fixes) · npm 5.3.0 · MIT</div>
     <h1>An <em>AI agent team</em> that finishes the work —<br/>not when the model says "done",<br/>but when <em>gates and evidence</em> say so.</h1>
-    <p class="lede">In <b>Claude Code</b>, a test gate and subagent limits. In <b>OpenCode</b>, a multi-agent engine: role matching against the <b>agency-agents</b> catalog (258 profiles in 18 divisions, cloned separately), disk-based message bus, leases, and <b>no card reaches DONE without review, a passing gate and per-criterion evidence</b>. <b>Codex</b> and <b>Antigravity</b> are beta: no gates or agent limits, not verified in a real host.</p>
+    <p class="lede">In <b>Claude Code</b>, a test gate and subagent limits. In <b>OpenCode</b>, a multi-agent engine: role matching against the <b>agency-agents</b> catalog (258 profiles in 18 divisions, cloned separately), disk-based message bus, leases, and <b>no card reaches DONE without review, a passing gate and per-criterion evidence</b>. <b>Codex</b> and <b>Antigravity</b> are beta: same office, tested only against a simulated host, not verified in a real one.</p>
     <div class="cta">
       <a class="btn btn-primary" href="https://github.com/SOCRAMbt/AI-OFFICE">⭐ Star on GitHub</a>
       <a class="btn btn-ghost" href="https://github.com/SOCRAMbt/AI-OFFICE/releases">View releases</a>
@@ -136,8 +136,8 @@
       <tbody>
         <tr><td style="padding:12px;border:1px solid var(--line);"><b>OpenCode</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--green);">🔵 Loads</span></td><td style="padding:12px;border:1px solid var(--line);">Engine with cards and evidence</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">Plugin loads; full run not verified</td></tr>
         <tr><td style="padding:12px;border:1px solid var(--line);"><b>Claude Code</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--green);">✅ Verified</span></td><td style="padding:12px;border:1px solid var(--line);">Test gate and subagent limits</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">✅ Yes</td></tr>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Codex</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>.codex-plugin/plugin.json</code> + skill, context hook. No gates</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Antigravity</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>plugin.json</code> + skill, rules, agent, hooks. No gates run</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
+        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Codex</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>.codex-plugin/plugin.json</code> + office tools, hooks, agents. Simulated host only</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
+        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Antigravity</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>plugin.json</code> + office tools, hooks, agents. Simulated host only</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
       </tbody>
     </table>
     <p style="margin-top:12px;color:var(--dim);font-size:14px;"><b>Honesty Policy</b>: "Not tested = not certified". Only Claude Code has a verified live gated run, made before the latest fixes. The published npm 5.3.0 has <a href="COMPATIBILITY.md">known problems</a> that are fixed in the repository but not yet released.</p>
