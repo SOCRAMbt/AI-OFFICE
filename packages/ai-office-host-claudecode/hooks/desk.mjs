@@ -26410,7 +26410,8 @@ var callArgs = external_exports.object({
 
 // hooks/office.mjs
 import { spawnSync } from "node:child_process";
-import { existsSync as existsSync3, mkdirSync, readFileSync as readFileSync2, rmdirSync, statSync as statSync2, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, existsSync as existsSync3, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync as readFileSync2, renameSync, rmdirSync, rmSync, statSync as statSync2, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path19 from "node:path";
 var RUN_COMMAND = /^\s*\/ai-office:run(\s|$)/;
@@ -26508,8 +26509,60 @@ function runGate(state) {
 ${res.error.message}` : ""}`;
   return { passed: res.status === 0, command, output: output2, status: res.status };
 }
+var evidenceDir = (id, state) => path19.join(state.cwd, ".oficina", "artifacts", `cc-${String(id).replace(/[^\w-]/g, "_")}`);
+function writeGateReceipt(id, state, gate) {
+  if (!state.receiptRunId) return;
+  const dir2 = evidenceDir(id, state);
+  mkdirSync(dir2, { recursive: true });
+  const file2 = path19.join(dir2, "gate-receipt.json");
+  const tmp = path19.join(dir2, `.gate-receipt-${randomUUID()}.tmp`);
+  const receipt = {
+    version: 1,
+    runId: state.receiptRunId,
+    startedAt: state.receiptStartedAt,
+    outcome: !gate ? "pending" : gate.passed ? "passed" : "not_verified",
+    exitCode: gate?.status ?? null
+  };
+  try {
+    writeFileSync(tmp, JSON.stringify(receipt), { flag: "wx", mode: 384 });
+    renameSync(tmp, file2);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+function invalidateGateReceipt(id, state) {
+  const dir2 = evidenceDir(id, state);
+  const artifacts = path19.dirname(dir2);
+  if (![path19.dirname(artifacts), artifacts, dir2].every((entry) => lstatSync(entry).isDirectory())) return;
+  const file2 = path19.join(dir2, "gate-receipt.json");
+  let before;
+  try {
+    before = lstatSync(file2);
+  } catch (error62) {
+    if (error62.code === "ENOENT") writeFileSync(file2, "", { flag: "wx", mode: 384 });
+    return;
+  }
+  if (!before.isFile() || before.nlink !== 1) return;
+  const fd = openSync(file2, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const current = fstatSync(fd);
+    if (current.isFile() && current.nlink === 1 && current.dev === before.dev && current.ino === before.ino) ftruncateSync(fd, 0);
+  } finally {
+    closeSync(fd);
+  }
+}
+function writeGateReceiptBestEffort(id, state, gate) {
+  try {
+    writeGateReceipt(id, state, gate);
+  } catch {
+    try {
+      invalidateGateReceipt(id, state);
+    } catch {
+    }
+  }
+}
 function writeEvidence(id, state, gate) {
-  const dir2 = path19.join(state.cwd, ".oficina", "artifacts", `cc-${String(id).replace(/[^\w-]/g, "_")}`);
+  const dir2 = evidenceDir(id, state);
   mkdirSync(dir2, { recursive: true });
   const file2 = path19.join(dir2, "gate.log");
   writeFileSync(
@@ -26530,7 +26583,11 @@ function handle(input2) {
     const flags = parseFlags(input2.prompt);
     if (flags.error) return { exitCode: 2, stderr: `AI-OFFICE: ${flags.error}` };
     const cwd = input2.cwd ?? process.cwd();
-    withLock2(id, () => save(id, { ...flags, cwd, active: true, running: [], pending: [], total: 0, failures: 0, stopped: [] }));
+    withLock2(id, () => {
+      const state = { ...flags, cwd, active: true, running: [], pending: [], total: 0, failures: 0, stopped: [], receiptRunId: randomUUID(), receiptStartedAt: Date.now() };
+      save(id, state);
+      writeGateReceiptBestEffort(id, state);
+    });
     const limits = `max ${flags.maxAgents} parallel subagents${flags.maxTotal === null ? "" : `, ${flags.maxTotal} in total`}`;
     return { stdout: `AI-OFFICE run active: ${limits}. Gate: ${flags.gate || testCommand(cwd) || "none found"}. These limits are enforced by hooks.${versionWarning(claudeVersion())}` };
   }
@@ -26539,14 +26596,21 @@ function handle(input2) {
     if (input2.background_tasks?.some((task) => task.type === "subagent")) return {};
     const state = load(id);
     const gate = runGate(state);
-    const file2 = writeEvidence(id, state, gate);
+    const result = withLock2(id, () => {
+      const current = load(id);
+      if (!current?.active || current.receiptRunId !== state.receiptRunId) return null;
+      const failures2 = gate.passed ? current.failures : current.failures + 1;
+      const giveUp2 = failures2 >= MAX_GATE_FAILURES;
+      save(id, { ...current, failures: failures2, active: !gate.passed && !giveUp2 });
+      const file3 = writeEvidence(id, current, gate);
+      writeGateReceiptBestEffort(id, current, gate);
+      return { file: file3, failures: failures2, giveUp: giveUp2 };
+    });
+    if (!result) return {};
+    const { file: file2, failures, giveUp } = result;
     if (gate.passed) {
-      withLock2(id, () => save(id, { ...state, active: false }));
       return { stdout: JSON.stringify({ systemMessage: `AI-OFFICE gate PASS (${gate.command}). Evidence: ${file2}` }) };
     }
-    const failures = state.failures + 1;
-    const giveUp = failures >= MAX_GATE_FAILURES;
-    withLock2(id, () => save(id, { ...load(id), failures, active: !giveUp }));
     if (giveUp) {
       return { stdout: JSON.stringify({ systemMessage: `AI-OFFICE: NOT VERIFIED. Gate failed ${failures} times. Evidence: ${file2}` }) };
     }

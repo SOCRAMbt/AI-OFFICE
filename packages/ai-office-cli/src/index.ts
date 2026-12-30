@@ -28,6 +28,7 @@ import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 
 import {diagnoseOpenCode, writeOpenCodeInstall} from './opencode.js'
+import {formatGateReceipt, latestGateReceipt} from './receipt.js'
 
 const require = createRequire(import.meta.url);
 
@@ -149,6 +150,17 @@ program
       spinner.fail(chalk.red(`Run failed: ${error}`));
       process.exit(1);
     }
+  });
+
+// receipt command (read-only: never runs a gate or starts a host)
+program
+  .command('receipt')
+  .description('Show the most recent recorded Claude Code test gate receipt')
+  .option('-d, --dir <dir>', 'Project directory (default: cwd)')
+  .action(async (options) => {
+    const receipt = await latestGateReceipt(resolve(options.dir ?? process.cwd()));
+    console.log(formatGateReceipt(receipt));
+    process.exitCode = receipt?.outcome === 'passed' ? 0 : 1;
   });
 
 // detect command

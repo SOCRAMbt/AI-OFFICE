@@ -33,10 +33,28 @@ npx ai-office-cli install
 | `ai-office install` | Asks which host and installs AI-OFFICE |
 | `ai-office install --platform <name> [--target <dir>]` | Install for one host |
 | `ai-office run "<prompt>" [--dir <dir>]` | Send one prompt to the `claude`, `codex` or `agy` CLI |
+| `ai-office receipt [--dir <dir>]` | Read the latest recorded Claude Code test gate receipt without starting a host |
 | `ai-office detect` | Report the host from environment variables in this shell (not which CLIs are installed) |
 | `ai-office config` | List install locations |
 
 `run` is a plain headless prompt: no gates, no agent limits, no multi-agent workflow. It needs that CLI installed and signed in, creates `.oficina/` in the working directory, and is not available for OpenCode.
+
+### Shareable test gate receipt (text)
+
+After starting a run with the Claude Code `/ai-office:run` hook, use `ai-office receipt` from
+that project (or `--dir <project>`). It reports only the latest receipt-enabled run by its
+recorded start time, showing `PASSED` for its successful test gate or `NOT VERIFIED` for
+an incomplete or failed gate. Missing, conflicting or invalid receipts also report `NOT VERIFIED`.
+Exit code is 0 only for a recorded successful gate, otherwise 1. Starting another run invalidates
+its previous result; a late gate from an earlier run cannot overwrite the new receipt.
+This is **gate evidence only**, not proof that the entire run, its cards or reviews passed.
+Older `gate.log` files are not treated as proof. No raw commands, prompts, identifiers, paths,
+file contents or test output are included. This first version is text-only and Claude Code-only.
+If an old session's receipt is corrupt, remove only its `.oficina/artifacts/cc-<session>/gate-receipt.json`
+file (or the obstructing empty directory at that exact path), not the other artifacts, then start a new run.
+Receipt writes are best-effort and never disable the limits or test gate. If a prior receipt
+cannot be replaced or invalidated (for example, a fully read-only artifacts directory), the CLI
+may still show that old recorded pass: restore write access and start a new run before sharing it.
 
 ### Where `install` writes
 
