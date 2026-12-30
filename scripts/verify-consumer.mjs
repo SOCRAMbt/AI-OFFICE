@@ -107,7 +107,11 @@ async function main() {
     // `tar -xOf <tgz> package/package.json` imprime el package.json REAL del tarball.
     step('Verificando que ningún tarball arrastre workspace:*')
     for (const tarPath of tarballs) {
-      const manifest = run('tar', ['-xOf', tarPath, 'package/package.json'], { shell: false })
+      // GNU tar interpreta la letra de unidad de Windows como un host remoto.
+      const manifest = run('tar', ['-xOf', path.basename(tarPath), 'package/package.json'], {
+        cwd: path.dirname(tarPath),
+        shell: false,
+      })
       if (manifest.status !== 0) {
         fail(`no se pudo leer package.json de ${path.basename(tarPath)}`)
         continue
