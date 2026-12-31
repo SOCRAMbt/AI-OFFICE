@@ -31,7 +31,7 @@ Abre una sesión nueva y escribe `/ai-office:run arregla el test que falla`.
 
 <p align="center"><img src="docs/assets/staff.svg" width="900" alt="El equipo: un escritorio por colaborador y uno libre"><br><sub>Si te unimos un PR, tenés escritorio acá. <a href="https://github.com/SOCRAMbt/AI-OFFICE/issues/62">Elegí una tarea</a>.</sub></p>
 
-> **Estado:** la oficina en Claude Code se probó de punta a punta con modelos reales (2.1.358): dos agentes, dos cards, review independiente y gate. En OpenCode (2.6.7) el plugin carga y lanza un subagente; falta ver un cierre completo de card con un modelo real. Codex y Antigravity tienen la misma oficina, probada solo contra un host simulado.
+> **Estado:** la oficina en Claude Code se probó de punta a punta con modelos reales (2.1.358): dos agentes, dos cards, review independiente y gate. En OpenCode (2.6.7) una card se cerró de punta a punta con sus tests en verde (código en `main`, todavía sin publicar en npm). Codex y Antigravity tienen la misma oficina, probada solo contra un host simulado.
 
 <div align="center">
 
