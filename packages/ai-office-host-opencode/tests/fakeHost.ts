@@ -60,7 +60,6 @@ export async function fakeHost(files: Record<string, string> = {}, reuse?: FakeH
   const tools: Record<string, FakeTool> = {}
   const hooks: Record<string, Hook> = {}
   let calls = 0
-  const events: unknown[] = []
   let wake = () => {}
   let closed = false
 
@@ -107,8 +106,7 @@ export async function fakeHost(files: Record<string, string> = {}, reuse?: FakeH
     event: {
       subscribe: async function* () {
         while (!closed) {
-          if (events.length > 0) yield events.shift()
-          else await new Promise<void>((resolve) => (wake = resolve))
+          await new Promise<void>((resolve) => (wake = resolve))
         }
       },
     },
@@ -146,8 +144,7 @@ export async function fakeHost(files: Record<string, string> = {}, reuse?: FakeH
     newSession,
     native,
     async emit(event) {
-      events.push(event)
-      wake()
+      await adapter.handleEvent(event)
     },
     async call(name, args, sid, agent = 'general') {
       const tool = tools[name]

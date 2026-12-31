@@ -85,7 +85,7 @@ interface OpenCodePermissionAPI {
 }
 
 /** Minimal interface for OpenCode's event API */
-interface OpenCodeEvent {
+export interface OpenCodeEvent {
   type: string;
   data?: { sessionID?: string };
 }
@@ -661,24 +661,30 @@ export class OpenCodeAdapter implements HostAdapter {
     return verdict.ok ? undefined : verdict.reason;
   }
 
+/** Handle a single host event. Awaitable so tests can wait for it to finish. */
+  async handleEvent(event: OpenCodeEvent): Promise<void> {
+    if (!this.ctx) return;
+    if (event.type !== 'session.idle' && event.type !== 'session.execution.failed') return;
+    const sessionID = String(event.data?.sessionID ?? '');
+    if (!sessionID) return;
+    try {
+      const run = await this.loadRunState(await this.resolveSessionDir(sessionID));
+      if (!run) return;
+      if (event.type === 'session.execution.failed') await onSessionFailed(run.off, sessionID);
+      else if (run.state.sessions[sessionID]) await this.push(sessionID, await onSeatIdle(run.off, sessionID));
+      else await this.push(sessionID, await this.continuation(run.off, run.state, sessionID));
+    } catch (err) {
+      log.error('fallo en la auto-continuacion', { error: String(err) });
+    }
+  }
+
   /** Start auto-continuation event listener */
   private startAutoContinuation(): void {
     if (!this.ctx) return;
     void (async () => {
       try {
         for await (const event of this.ctx!.event.subscribe({ signal: this.controller.signal }) as AsyncIterable<OpenCodeEvent>) {
-          if (event.type !== 'session.idle' && event.type !== 'session.execution.failed') continue;
-          const sessionID = String(event.data?.sessionID ?? '');
-          if (!sessionID) continue;
-          try {
-            const run = await this.loadRunState(await this.resolveSessionDir(sessionID));
-            if (!run) continue;
-            if (event.type === 'session.execution.failed') await onSessionFailed(run.off, sessionID);
-            else if (run.state.sessions[sessionID]) await this.push(sessionID, await onSeatIdle(run.off, sessionID));
-            else await this.push(sessionID, await this.continuation(run.off, run.state, sessionID));
-          } catch (err) {
-            log.error('fallo en la auto-continuacion', { error: String(err) });
-          }
+          await this.handleEvent(event);
         }
       } catch (err) {
         if (!this.controller.signal.aborted) {

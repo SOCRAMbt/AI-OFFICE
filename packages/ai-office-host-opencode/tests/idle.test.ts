@@ -68,12 +68,8 @@ async function submit(seat: Seat) {
 
 const to = (sessionID: string) => host.pushed.filter((p) => p.sessionID === sessionID).map((p) => p.text)
 
-/** Time for the event loop of the adapter to handle what was emitted. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 3_000)) // slow Windows runners need it
-
 async function idle(sessionID: string) {
   await host.emit({ type: 'session.idle', data: { sessionID } })
-  await settle()
 }
 
 const help = (from: Seat, target: Seat) =>
@@ -141,7 +137,7 @@ describe('C04 the bus is pushed', () => {
     await notice(b, a)
     await idle(a.session)
     // The event is handled in the background; a slow runner needs more than `settle`.
-    await vi.waitFor(() => expect(to(a.session).join('\n')).toContain('new message(s)'), { timeout: 20_000 })
+    expect(to(a.session).join('\n')).toContain('new message(s)')
   })
 
   it('an unanswered directed request keeps a delivered worker at the desk', async () => {
@@ -150,7 +146,7 @@ describe('C04 the bus is pushed', () => {
     await help(b, a)
     await submit(a)
     await idle(a.session)
-    await vi.waitFor(() => expect(to(a.session).join('\n')).toContain('unanswered'), { timeout: 20_000 })
+    expect(to(a.session).join('\n')).toContain('unanswered')
     expect(host.state().sessions[a.session]).toBeDefined()
   })
 })
@@ -197,7 +193,7 @@ describe('C12 no early exit, C17 counters survive a reload', () => {
     const { coordinator, seats } = await dispatched(1)
     const [a] = seats as [Seat]
     await host.emit({ type: 'session.execution.failed', data: { sessionID: a.session } })
-    await vi.waitFor(() => expect(host.state().sessions[a.session]).toBeUndefined(), { timeout: 10_000 })
+    expect(host.state().sessions[a.session]).toBeUndefined()
     await idle(a.session)
     expect(host.state().sessions[a.session]).toBeUndefined()
     const out = await host.call('oficina_call', { cardId: a.cardId, purpose: 'rework', agentId: a.owner }, coordinator, 'build')
@@ -239,7 +235,6 @@ describe('C14 C15 C18 C19', () => {
     await host.emit({ type: 'session.execution.failed', data: { sessionID: sid } })
     await host.native('write', { filePath: 'a.js' }, sid)
     await host.hooks['tool.execute.after']!({ tool: 'read', sessionID: sid, id: 'x' })
-    await settle()
     expect(existsSync(path.join(host.dir, '.oficina'))).toBe(false)
   })
 
