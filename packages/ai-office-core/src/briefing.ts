@@ -408,7 +408,7 @@ function renderBus(ficha: Ficha, coordinatorId?: string): string {
 
 function renderQuality(card: Card): string {
   return [
-    "**Entregables obligatorios** (ambos van a disco, en `.oficina/artifacts/" + card.id + "/`):",
+    "**Entregables obligatorios** (ambos van a disco, en `" + (card.artifacts || `.oficina/artifacts/${card.id}`).replace(/\\/g, "/") + "/`):",
     "",
     "**1. `handoff.md` — qué hiciste**",
     "- Qué implementaste, en concreto",

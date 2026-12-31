@@ -4,8 +4,10 @@ Codex plugin and adapter for AI-OFFICE (Host Adapter Pattern).
 
 > **Beta, not verified against a real Codex CLI.** Everything below follows the
 > official docs and source of `rust-v0.180.0` and is tested with fixtures, a
-> fake `codex` executable and the plugin's own two programs. No step has run
-> inside Codex. Please report mismatches.
+> fake `codex` executable and the plugin's own two programs. On Codex CLI 0.180.0
+> (Windows) the local install, the listing of the `oficina_*` tools and the
+> discovery of the nine hooks were checked. No model turn has run with the
+> plugin, so nothing about enforcement is proven. Please report mismatches.
 
 ## Install
 ```bash
@@ -32,7 +34,9 @@ Copying the files is not enough. Finish by hand:
 - `skills/ai-office/` — the `ai-office` skill
 
 ## How a run works
-1. `oficina_plan` — this session becomes the only coordinator of the run.
+1. `oficina_plan` — this session becomes the only coordinator of the run. Another
+   session in the same project gets its own run in `.oficina/runs/<key>/`, with
+   its own agent limits.
 2. `oficina_doctor` — a probe turn that makes every hook run once.
 3. `oficina_dispatch` — refused while any of the nine handlers has not been seen
    in this session with the installed bundle. `oficina_status` reports
@@ -53,12 +57,12 @@ Copying the files is not enough. Finish by hand:
 - `oficina_gate` runs the repository's own build and test commands in the MCP
   server, outside the Codex sandbox.
 - If the coordinator session is lost while a run is open, another session cannot
-  take over. Resume the original session.
+  take over that run: resume the original session, or plan a new run.
+- Two sessions whose cards cover the same files are not kept apart.
 
 ## Not verified without the Codex CLI
-Whether plugin hooks and the plugin MCP server load in the CLI; local
-`codex plugin add`; the tool names hooks receive (including the MCP tool names);
-`${PLUGIN_ROOT}` expansion in `.mcp.json`; `onFailure: "block"`; `agent_id` in
+Whether the hooks fire and block once trusted; the tool names hooks receive
+(including the MCP tool names); `onFailure: "block"`; `agent_id` in
 real hook input; which `spawn_agent` form is used; `codex exec` with trusted
 hooks and `codex exec resume`; approval prompts for MCP tools; continuation
 limits for `Stop`; custom agent loading; whether hooks run 

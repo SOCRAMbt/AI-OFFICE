@@ -2,9 +2,10 @@
 
 Antigravity adapter for AI-OFFICE (Host Adapter Pattern).
 
-> **Not verified against a real Antigravity CLI or IDE.** The behaviour follows
-> the official docs and is tested with a fake `agy` executable and hand-written
-> hook events. Please report mismatches.
+> **Not verified by a real run.** Tool names and hook, plugin and MCP formats
+> were checked against the files the Antigravity 2.36 app ships and records. No
+> run with a model has happened, and the `agy` adapter is tested only with a fake
+> executable. Please report mismatches.
 
 ## Install
 ```bash
@@ -35,6 +36,9 @@ agy plugin validate --strict <dir>
   are detected afterwards and block closing the card.
 - **Subagents.** While a run is open, `invoke_subagent` needs an office ticket per
   entry and respects the run's limit; `define_subagent` is denied.
+- **Several sessions.** Each conversation that plans gets its own run; a second
+  one in the same project is not refused. A conversation without a run is only
+  kept out of `.oficina/`.
 - **Bus and Stop.** New messages are injected before the agent thinks. `Stop`
   keeps a member or the coordinator working while the office is owed something,
   with a cap, and never after a user cancel, an error or a halt.
@@ -54,9 +58,9 @@ Ask: *"Use the ai-office skill to build this with a team."*
 - A shell command that writes and mentions `.gemini` is denied during a run.
   Writes to `~/.gemini` that the command does not show (a script file, a path
   built at run time) are **not** detected.
-- Hook event and response shapes, the arguments of `invoke_subagent` and of the
-  file tools, whether hooks run inside subagents, and whether `overwrite` reaches
-  MCP arguments come from the documentation and are **not verified**.
+- Whether hooks run inside subagents, whether `overwrite` reaches MCP arguments,
+  how the app treats a `PreToolUse` answer of `{}`, and whether agent templates
+  accept these tool lists are **not verified** by a run.
 - `~/.gemini/**` is protected while a run is open.
 - MCP calls may ask for approval. Allow `mcp(ai-office_office/*)` yourself if you
   want; the installer does not change your permissions.

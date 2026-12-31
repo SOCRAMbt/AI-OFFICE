@@ -5,8 +5,11 @@
 import { z } from 'zod';
 import {
   buildTools,
+  claimRunKey,
   ensureIndependentReviewer,
+  findRunKey,
   installedSkills,
+  isForeignRun,
   issueTicket,
   joinTicket,
   renderSkillsSection,
@@ -66,6 +69,12 @@ export function listTools(projectDir: string): ToolSpec[] {
 }
 
 const fail = (text: string): ToolResult => ({ text, isError: true });
+
+/** What a session without a run of its own can see. */
+const OPEN = new Set(['oficina_board', 'oficina_status', 'oficina_doctor']);
+
+const badArgs = (name: string, error: z.ZodError): ToolResult =>
+  fail(`${z.prettifyError(error)}\nFix the arguments and call ${name} again.`);
 
 /** The exact call the coordinator has to make to seat a ticket. */
 const launchLine = (t: { id: string; kind: SeatKind; agentId: string; cardId: string | null }): string =>
@@ -138,7 +147,7 @@ async function call(office: Office, caller: Caller, args: z.infer<typeof callArg
       renderSkillsSection(card, { capabilities: [] }, installedSkills(office.paths.projectRoot)),
       '',
       args.purpose === 'review'
-        ? `Review it independently. Read the changed files and .oficina/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`
+        ? `Review it independently. Read the changed files and ${office.officeRel}/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`
         : args.purpose === 'help'
           ? 'Read your messages with oficina_bus receive and answer the help request with oficina_mesa respond. You cannot edit files.'
           : 'The card was sent back. Read the review in its artifacts folder, fix exactly that, add evidence and submit again.',
@@ -155,13 +164,27 @@ export async function callTool(name: string, raw: unknown): Promise<ToolResult> 
   // Fail closed: without the hook there is no identity to trust.
   if (!caller) return fail('AI-OFFICE hooks are not running, so the caller cannot be identified. Enable the plugin hooks and retry.');
 
-  const office = createOffice(caller.workspace);
+  // One run per session: a second session plans its own instead of being refused.
+  let runKey = await findRunKey(caller.workspace, caller.root);
+  if (!runKey && caller.session === caller.root && name === 'oficina_plan') {
+    runKey = await claimRunKey(caller.workspace, caller.root);
+  }
+  const office = createOffice(caller.workspace, runKey);
   await office.init();
   const def = hostTools(office, caller.session !== caller.root)[name];
   if (!def) return fail(`Unknown tool: ${name}`);
 
-  if (name === 'oficina_join') return join(office, caller, joinArgs.parse(input).ticket);
-  if (name === 'oficina_call') return call(office, caller, callArgs.parse(input));
+  if (!OPEN.has(name) && isForeignRun(await office.loadState(), caller.root)) {
+    return fail('[OFICINA] this session has no run yet. Call oficina_plan to open your own; until then only the board and the status are open to you.');
+  }
+  if (name === 'oficina_join') {
+    const args = joinArgs.safeParse(input);
+    return args.success ? join(office, caller, args.data.ticket) : badArgs(name, args.error);
+  }
+  if (name === 'oficina_call') {
+    const args = callArgs.safeParse(input);
+    return args.success ? call(office, caller, args.data) : badArgs(name, args.error);
+  }
   // The core lets any root conversation halt and then take over. Here the run
   // has one coordinator, and the model cannot hand that seat to another.
   if (name === 'oficina_stop') {
@@ -175,7 +198,7 @@ export async function callTool(name: string, raw: unknown): Promise<ToolResult> 
     input.agentId = (await office.loadState()).sessions[caller.session]?.agentId ?? (await coordinatorId(office));
   }
   const parsed = def.args.safeParse(input);
-  if (!parsed.success) return fail(z.prettifyError(parsed.error));
+  if (!parsed.success) return badArgs(name, parsed.error);
   const result = await (def as unknown as OficinaTool).execute(parsed.data as never, {
     directory: office.paths.projectRoot,
     sessionID: caller.session,

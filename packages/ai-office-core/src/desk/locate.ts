@@ -9,7 +9,7 @@ import path from "node:path"
 import { isUnsafeRoot } from "../projectRoot.js"
 
 /** `state.json`, o su copia en cuarentena: una oficina corrupta sigue existiendo. */
-function hasState(officeDir: string): boolean {
+export function hasState(officeDir: string): boolean {
   try {
     return readdirSync(officeDir).some((f) => f === "state.json" || f.startsWith("state.json.corrupt-"))
   } catch {

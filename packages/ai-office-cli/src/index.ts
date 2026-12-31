@@ -28,6 +28,20 @@ import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 
 import {diagnoseOpenCode, writeOpenCodeInstall} from './opencode.js'
+import {
+  applyPlugin,
+  invalid,
+  isObject,
+  mergeAntigravityHooks,
+  mergeCodexHooks,
+  mergeServers,
+  parseJsonObject,
+  planPlugin,
+  readIfPresent,
+  replaceFile,
+  toJson,
+  type Json,
+} from './safe-write.js'
 import {formatGateReceipt, latestGateReceipt} from './receipt.js'
 
 const require = createRequire(import.meta.url);
@@ -88,6 +102,7 @@ program
         if (result.installedTo) {
           console.log(chalk.dim(`  -> ${result.installedTo}`));
         }
+        for (const file of result.backups) console.log(chalk.yellow(`  Backup of the previous file: ${file}`));
         for (const line of result.nextSteps) console.log(line);
       }
     } catch (error) {
@@ -266,7 +281,7 @@ async function loadAdapter(platform: string): Promise<void> {
   }
 }
 
-type InstallResult = { installedTo: string; nextSteps: string[] };
+type InstallResult = { installedTo: string; nextSteps: string[]; backups: string[] };
 
 /** `~` and `~/x` are not expanded by cmd.exe or when quoted, so do it here. */
 function expandTarget(target: string): string {
@@ -316,10 +331,11 @@ async function installPlatform(
  */
 async function installOpenCodePlugin(projectDir: string | undefined): Promise<InstallResult> {
   const configDir = openCodeConfigDir(projectDir);
-  const file = await writeOpenCodeInstall(configDir, VERSION);
+  const { entry, backups } = await writeOpenCodeInstall(configDir, VERSION);
 
   return {
-    installedTo: file,
+    installedTo: entry,
+    backups,
     nextSteps: [
       'Next, install the dependencies, then restart OpenCode:',
       `  cd "${configDir}"`,
@@ -340,8 +356,6 @@ function openCodeConfigDir(projectDir: string | undefined): string {
  *   - global:    ~/.gemini/config/plugins/ai-office/  (target "~")
  */
 async function installAntigravityPlugin(targetDir: string): Promise<InstallResult> {
-  const fs = await import('node:fs/promises');
-
   // Resolve the installed ai-office-host-antigravity package root at runtime.
   // The package exports only the ESM "import" condition, so resolve via
   // import.meta.resolve (ESM) -> dist/AntigravityAdapter.js, then two levels up.
@@ -356,28 +370,23 @@ async function installAntigravityPlugin(targetDir: string): Promise<InstallResul
     : path.join(targetDir, '.agents', 'plugins');
   const dest = path.join(base, 'ai-office');
 
-  await fs.mkdir(dest, { recursive: true });
-
-  // Folders that are only code: what an older version left there must not run.
-  for (const item of ['scripts', 'hooks', 'mcp']) {
-    await fs.rm(path.join(dest, item), { recursive: true, force: true });
-  }
   const items = ['plugin.json', 'skills', 'rules', 'agents', 'hooks.json', 'scripts', 'mcp_config.json', 'hooks', 'mcp'];
-  for (const item of items) {
-    const src = path.join(pluginRoot, item);
-    await fs.cp(src, path.join(dest, item), { recursive: true });
-  }
-
-  // The host does not start the server from the plugin folder.
-  const mcpFile = path.join(dest, 'mcp_config.json');
-  const mcp = JSON.parse(await fs.readFile(mcpFile, 'utf-8')) as {
-    mcpServers: { office: { args: string[] } };
-  };
-  mcp.mcpServers.office.args = [path.join(dest, 'mcp', 'server.mjs')];
-  await fs.writeFile(mcpFile, JSON.stringify(mcp, null, 2) + '\n', 'utf-8');
+  const plan = await planPlugin(
+    pluginRoot,
+    dest,
+    items,
+    {
+      'hooks.json': mergeAntigravityHooks,
+      // The host does not start the server from the plugin folder.
+      'mcp_config.json': mergeServers('office', [path.join(dest, 'mcp', 'server.mjs')]),
+    },
+    // Shipped by versions that did not record what they wrote.
+    ['scripts/verify.mjs', 'scripts/session_start.mjs'],
+  );
 
   return {
     installedTo: dest,
+    backups: await applyPlugin(plan),
     nextSteps: [
       `Next, start a new Antigravity session${isGlobal ? '' : ` in "${targetDir}"`} and ask:`,
       '  Use the ai-office skill to work card T-00.',
@@ -397,8 +406,6 @@ async function installAntigravityPlugin(targetDir: string): Promise<InstallResul
  * `.agents/plugins/`), not to the `.agents/plugins/` folder itself.
  */
 async function installCodexPlugin(root: string): Promise<InstallResult> {
-  const fs = await import('node:fs/promises');
-
   // Resolve the installed ai-office-host-codex package root at runtime.
   const entryUrl = import.meta.resolve('ai-office-host-codex');
   const entryPath = fileURLToPath(entryUrl);
@@ -411,62 +418,43 @@ async function installCodexPlugin(root: string): Promise<InstallResult> {
   // `~/.codex/plugins/` is `./.codex/plugins/ai-office` from the root.
   const sourcePath = `./.codex/plugins/ai-office`;
 
-  // Read the marketplace before touching anything: it may list other plugins,
-  // so only a missing file may be replaced by a new one.
-  type Marketplace = {
-    name?: string;
-    interface?: { displayName?: string };
-    plugins: Array<Record<string, unknown>>;
-  };
-  let marketplace: Marketplace = { name: 'local-plugins', plugins: [] };
-  let raw: string | undefined;
-  try {
-    raw = await fs.readFile(marketplacePath, 'utf-8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`Cannot read ${marketplacePath}: ${(err as Error).message}`);
-    }
-  }
-  if (raw !== undefined) {
-    let parsed: Marketplace;
-    try {
-      parsed = JSON.parse(raw.replace(/^\uFEFF/, '')) as Marketplace;
-    } catch {
-      throw new Error(`${marketplacePath} is not valid JSON. Fix or move it, then install again. Nothing was changed.`);
-    }
-    if (!parsed || !Array.isArray(parsed.plugins)) {
-      throw new Error(`${marketplacePath} has no "plugins" array. Fix or move it, then install again. Nothing was changed.`);
-    }
-    marketplace = parsed;
-  }
-  marketplace.name ||= 'local-plugins';
-
-  await fs.mkdir(dest, { recursive: true });
+  // Read and check every file the user owns before touching anything.
+  const marketplace = await upsertPlugin(
+    marketplacePath,
+    { name: 'local-plugins', plugins: [] },
+    {
+      name: 'ai-office',
+      source: { source: 'local', path: sourcePath },
+      policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
+      category: 'Productivity',
+      interface: { displayName: 'AI-OFFICE' },
+    },
+  );
 
   const { PLUGIN_ITEMS, agentsDir, installAgents } = await import('ai-office-host-codex/install');
-  for (const item of PLUGIN_ITEMS) {
-    const src = path.join(pluginRoot, item);
-    await fs.cp(src, path.join(dest, item), { recursive: true });
+  // installAgents parses its own list strictly, after the plugin is copied.
+  const agentList = path.join(agentsDir(root), '.ai-office-agents.json');
+  const agentListRaw = await readIfPresent(agentList);
+  if (agentListRaw !== undefined) {
+    try {
+      JSON.parse(agentListRaw.toString('utf-8'));
+    } catch {
+      throw invalid(agentList, 'is not valid JSON');
+    }
   }
+  const plan = await planPlugin(pluginRoot, dest, PLUGIN_ITEMS, {
+    '.mcp.json': mergeServers('ai-office'),
+    'hooks/hooks.json': mergeCodexHooks,
+  });
+
+  const backups = await applyPlugin(plan);
   // Codex does not load agents from a plugin. A file the user changed is kept.
   const agents = await installAgents(pluginRoot, agentsDir(root));
-
-  // Upsert the marketplace entry (create the file if it doesn't exist).
-  const entry = {
-    name: 'ai-office',
-    source: { source: 'local', path: sourcePath },
-    policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
-    category: 'Productivity',
-    interface: { displayName: 'AI-OFFICE' },
-  };
-  const idx = marketplace.plugins.findIndex((p) => p?.name === 'ai-office');
-  if (idx >= 0) marketplace.plugins[idx] = entry;
-  else marketplace.plugins.push(entry);
-  await fs.mkdir(path.dirname(marketplacePath), { recursive: true });
-  await fs.writeFile(marketplacePath, JSON.stringify(marketplace, null, 2) + '\n', 'utf-8');
+  if (marketplace.content) await replaceFile(marketplacePath, marketplace.content, backups);
 
   return {
     installedTo: dest,
+    backups,
     nextSteps: [
       'Next:',
       `  codex plugin add ai-office@${marketplace.name}`,
@@ -477,38 +465,57 @@ async function installCodexPlugin(root: string): Promise<InstallResult> {
 }
 
 /**
+ * Adds or updates the `ai-office` entry of a marketplace file, which may list
+ * other plugins. Only reads; `content` is absent when nothing would change.
+ */
+async function upsertPlugin(file: string, fresh: Json, entry: Json): Promise<{ name: string; content?: Buffer }> {
+  const raw = await readIfPresent(file);
+  const marketplace = raw === undefined ? fresh : parseJsonObject(file, raw);
+  const before = JSON.stringify(marketplace);
+  const plugins = marketplace.plugins;
+  if (!Array.isArray(plugins)) throw invalid(file, 'has no "plugins" array');
+
+  marketplace.name ||= fresh.name;
+  const at = plugins.findIndex((p: unknown) => isObject(p) && p.name === 'ai-office');
+  if (at >= 0) plugins[at] = { ...(plugins[at] as Json), ...entry };
+  else plugins.push(entry);
+
+  const name = String(marketplace.name);
+  if (raw !== undefined && JSON.stringify(marketplace) === before) return { name };
+  return { name, content: toJson(marketplace) };
+}
+
+/**
  * Copies the complete Claude Code plugin into a local marketplace. Claude Code
  * only loads plugins registered with it, so the user runs two commands after.
  *   - personal: `~/.claude/plugins/ai-office-marketplace/`
  *   - project:  `<target>/.claude/plugins/ai-office-marketplace/`
  */
 async function installClaudeCodePlugin(projectDir: string | undefined): Promise<InstallResult> {
-  const fs = await import('node:fs/promises');
-
   const entryPath = fileURLToPath(import.meta.resolve('ai-office-host-claudecode'));
   const pluginRoot = path.resolve(path.dirname(entryPath), '..');
 
   const root = path.join(projectDir ?? homedir(), '.claude', 'plugins', 'ai-office-marketplace');
   const dest = path.join(root, 'ai-office');
 
-  for (const item of ['.claude-plugin', 'skills', 'agents', 'commands', 'hooks', 'mcp']) {
-    await fs.cp(path.join(pluginRoot, item), path.join(dest, item), { recursive: true });
-  }
+  const marketplacePath = path.join(root, '.claude-plugin', 'marketplace.json');
+  const marketplace = await upsertPlugin(
+    marketplacePath,
+    { name: 'ai-office', owner: { name: 'SOCRAMbt' }, plugins: [] },
+    { name: 'ai-office', source: './ai-office' },
+  );
+  const plan = await planPlugin(pluginRoot, dest, ['.claude-plugin', 'skills', 'agents', 'commands', 'hooks', 'mcp']);
 
-  const marketplace = {
-    name: 'ai-office',
-    owner: { name: 'SOCRAMbt' },
-    plugins: [{ name: 'ai-office', source: './ai-office' }],
-  };
-  await fs.mkdir(path.join(root, '.claude-plugin'), { recursive: true });
-  await fs.writeFile(path.join(root, '.claude-plugin', 'marketplace.json'), JSON.stringify(marketplace, null, 2) + '\n', 'utf-8');
+  const backups = await applyPlugin(plan);
+  if (marketplace.content) await replaceFile(marketplacePath, marketplace.content, backups);
 
   return {
     installedTo: root,
+    backups,
     nextSteps: [
       'Finish inside your terminal:',
       `  claude plugin marketplace add "${root}"`,
-      '  claude plugin install ai-office@ai-office',
+      `  claude plugin install ai-office@${marketplace.name}`,
     ],
   };
 }

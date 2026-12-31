@@ -1,11 +1,12 @@
 // AG3: PreToolUse / PostToolUse translated to the core guard.
 import { describe, it, expect } from 'vitest'
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { runKeyFor } from 'ai-office-core'
 
 import { handle } from '../src/hooks/desk.js'
-import { ROOT, event, preTool, seatWorkers, state, workspace } from './helpers.js'
+import { ROOT, event, preTool, seatWorkers, state, workspace, card, office, openRun } from './helpers.js'
 
 /** A worker plus the area of its card. */
 async function worker(ws: string) {
@@ -99,5 +100,52 @@ describe('guard translator', () => {
     const s = await state(ws)
     expect(s.cards[s.sessions[id]!.cardId!]!.violations?.join()).toContain('elsewhere/leak.txt')
     expect(other).toBeDefined()
+  })
+})
+
+describe('a session that is not part of the open run', () => {
+  const other = { rootConversationId: 'conv-other' }
+
+  it('is held to resolved paths for office state and host config', async () => {
+    const ws = workspace()
+    await worker(ws)
+    mkdirSync(path.join(ws, '.oficina'), { recursive: true })
+    const run = (args: Record<string, unknown>) => preTool(ws, 'conv-other', 'run_command', args, other)
+    expect((await run({ CommandLine: 'echo x > state.json', Cwd: path.join(ws, '.oficina') })).decision).toBe('deny')
+    for (const target of ['.codex/hooks.json', '.agents/plugins/ai-office/hooks.json']) {
+      const out = await preTool(ws, 'conv-other', 'write_file', { TargetFile: path.join(ws, target) }, other)
+      expect(out.decision, target).toBe('deny')
+    }
+    const home = path.join(homedir(), '.gemini', 'config', 'mcp_config.json')
+    expect((await preTool(ws, 'conv-other', 'write_file', { TargetFile: home }, other)).decision).toBe('deny')
+    expect(await preTool(ws, 'conv-other', 'write_file', { TargetFile: path.join(ws, 'free.md') }, other)).toEqual({})
+    expect(await run({ CommandLine: 'echo x > free.md', Cwd: ws })).toEqual({})
+  })
+})
+
+describe('the reviewer of a second run', () => {
+  it('is pointed at the artifacts of that run', async () => {
+    const ws = workspace()
+    await openRun(ws)
+    const extra = { rootConversationId: 'conv-second' }
+    const call = (who: string, tool: string, args: Record<string, unknown>) => office(ws, who, tool, args, extra)
+    const plan = await call('conv-second', 'oficina_plan', { objective: 'second', cards: [card('T-01', 'c')] })
+    expect(plan.isError, plan.text).toBeFalsy()
+    const dispatch = await call('conv-second', 'oficina_dispatch', {})
+    const ticket = /AI-OFFICE ticket (tk-[0-9a-f]{12})/.exec(dispatch.text)![1]!
+    await preTool(ws, 'conv-second', 'invoke_subagent', { Subagents: [{ Prompt: `AI-OFFICE ticket ${ticket}` }] }, extra)
+    expect((await call('conv-w2', 'oficina_join', { ticket })).isError).toBeFalsy()
+    const run = path.join(ws, '.oficina', 'runs', runKeyFor('conv-second'))
+    const read = () => JSON.parse(readFileSync(path.join(run, 'state.json'), 'utf8'))
+    const id = read().order[0] as string
+    mkdirSync(path.join(ws, 'c'), { recursive: true })
+    writeFileSync(path.join(ws, 'c', 'out.js'), 'export default 1')
+    const sent = await call('conv-w2', 'oficina_submit', { cardId: id, handoff: 'c/out.js', evidence: 'ok' })
+    expect(sent.isError, sent.text).toBeFalsy()
+    const out = await call('conv-second', 'oficina_call', { cardId: id, purpose: 'review' })
+    expect(out.isError, out.text).toBeFalsy()
+    const tickets = read().tickets
+    const prompts = Object.values(tickets as Record<string, { kind: string; prompt: string }>).filter((t) => t.kind === 'review')
+    expect(prompts.map((t) => t.prompt).join()).toContain(`.oficina/runs/${runKeyFor('conv-second')}/artifacts/${id}/`)
   })
 })

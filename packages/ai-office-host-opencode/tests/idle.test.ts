@@ -136,7 +136,6 @@ describe('C04 the bus is pushed', () => {
     await submit(a)
     await notice(b, a)
     await idle(a.session)
-    // The event is handled in the background; a slow runner needs more than `settle`.
     expect(to(a.session).join('\n')).toContain('new message(s)')
   })
 

@@ -16,6 +16,8 @@ import {
   analyzeShellCommand,
   checkCall,
   claimLaunch,
+  findRunKey,
+  isForeignRun,
   isRunOpen,
   locateOffice,
   owed,
@@ -100,8 +102,9 @@ export async function handle(handler: string, input: HookInput, options: { scrip
 
   const root = locateOffice(cwd);
   if (!root) return {};
-  if (handler === 'session-start') return summary(root);
-  const office = createOffice(root);
+  // Subagents report the session id of their parent, so both find the same run.
+  const office = createOffice(root, await findRunKey(root, input.session_id));
+  if (handler === 'session-start') return summary(path.join(root, office.officeRel));
   if (!(await office.openExisting())) return {};
 
   switch (handler) {
@@ -122,8 +125,9 @@ export async function handle(handler: string, input: HookInput, options: { scrip
 }
 
 /** SessionStart: what is on the board, so a resumed session does not start blind. */
-function summary(root: string): HookOutput {
-  const state = JSON.parse(readFileSync(path.join(root, '.oficina', 'state.json'), 'utf8')) as Partial<OfficeState>;
+function summary(runDir: string): HookOutput {
+  const file = path.join(runDir, 'state.json');
+  const state = JSON.parse(readFileSync(file, 'utf8')) as Partial<OfficeState>;
   const cards = Object.entries(state.cards ?? {});
   const active = cards
     .filter(([, c]) => c && ['in_progress', 'review', 'rework'].includes(c.state))
@@ -186,7 +190,12 @@ async function guard(office: Office, input: HookInput, shell: boolean): Promise<
   if (shell && input.agent_id && CODEX_RUN.test(command) && isRunOpen(await office.loadState())) {
     return deny('a team member cannot start another Codex run. Ask the coordinator with oficina_bus.');
   }
-  const verdict = await checkCall(office, guardCall(input, paths, shell ? command : undefined));
+  const call = guardCall(input, paths, shell ? command : undefined);
+  // A session with no run of its own is not part of this one: no card or child
+  // rule binds it, but office state and host config stay protected.
+  const state = await office.loadState().catch(() => undefined);
+  if (state && isForeignRun(state, input.session_id)) call.isChild = false;
+  const verdict = await checkCall(office, call);
   return verdict.ok ? {} : deny(verdict.reason);
 }
 

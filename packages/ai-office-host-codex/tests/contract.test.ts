@@ -60,7 +60,9 @@ describe('review findings', slow, () => {
     expect(stolen.isError, stolen.text).toBe(true)
     expect(p.state().sessions['codex:intruder']).toBeUndefined()
     expect(p.state().tickets[tickets[1]!]).toBeDefined()
-    expect(decision(await p.before('apply_patch', addFile('docs/x.md'), 'intruder', 'second'))).toBe('deny')
+    // It is not part of this run: its own files are its business, the office state is not.
+    expect(await p.before('apply_patch', addFile('docs/x.md'), 'intruder', 'second')).toEqual({})
+    expect(decision(await p.before('apply_patch', addFile('.oficina/state.json'), 'intruder', 'second'))).toBe('deny')
     // Nor borrow the id of a seated member.
     const borrowed = await p.call('oficina_bus', { action: 'receive' }, 'w1', 'second')
     expect(borrowed.isError, borrowed.text).toBe(true)

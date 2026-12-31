@@ -4,7 +4,18 @@
  * hook reports, never by what the model typed.
  */
 import { z } from 'zod';
-import { authorizeTool, buildTools, ensureIndependentReviewer, installedSkills, isRunOpen, renderSkillsSection, type OficinaTool, type Office } from 'ai-office-core';
+import {
+  authorizeTool,
+  buildTools,
+  claimRunKey,
+  ensureIndependentReviewer,
+  findRunKey,
+  installedSkills,
+  isForeignRun,
+  renderSkillsSection,
+  type OficinaTool,
+  type Office,
+} from 'ai-office-core';
 import {
   COORDINATOR,
   addTicket,
@@ -153,7 +164,7 @@ async function call(office: Office, args: z.infer<typeof callArgs>): Promise<Too
       renderSkillsSection(card, { capabilities: [] }, installedSkills(office.paths.projectRoot)),
       '',
       args.purpose === 'review'
-        ? `Review it independently. Read the changed files and .oficina/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`
+        ? `Review it independently. Read the changed files and ${office.officeRel}/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`
         : args.purpose === 'help'
           ? 'Read your messages with oficina_bus receive and answer the help request with oficina_mesa respond. You cannot edit files.'
           : 'The card was sent back. Read the review and the gate output in its artifacts folder, fix exactly that, add evidence and submit again.',
@@ -164,14 +175,14 @@ async function call(office: Office, args: z.infer<typeof callArgs>): Promise<Too
 }
 
 /**
- * Seats a main session as coordinator. It keeps the seat of another one only
- * when that run is over, and records the relief.
+ * Seats a main session as coordinator of its run. False only when the project's
+ * run belongs to another session and this one has not planned its own.
  */
 function seatCoordinator(office: Office, session: string): Promise<boolean> {
   return office.runUnderLock(async (state) => {
     const current = state.coordinator?.sessionId;
     if (current === session) return true;
-    if (current && isRunOpen(state)) return false;
+    if (isForeignRun(state, session)) return false;
     state.coordinator = { sessionId: session, resumes: 0, notified: [] };
     if (current) {
       state.decisions.push({
@@ -187,6 +198,17 @@ function seatCoordinator(office: Office, session: string): Promise<boolean> {
   });
 }
 
+/**
+ * The run a call works on. Subagents share their parent's session. A takeover
+ * is always about the project's main run; a plan opens one if that is taken.
+ */
+async function runOf(projectDir: string, name: string, caller: Caller, args: Record<string, unknown>) {
+  if (!caller.agent && name === 'oficina_stop' && args.action === 'takeover') return undefined;
+  const own = await findRunKey(projectDir, caller.session);
+  if (own || caller.agent || name !== 'oficina_plan') return own;
+  return claimRunKey(projectDir, caller.session);
+}
+
 export async function callTool(projectDir: string, name: string, raw: unknown): Promise<ToolResult> {
   const input = { ...((raw ?? {}) as Record<string, unknown>) };
   const caller = input[CALLER_KEY] as Caller | undefined;
@@ -196,7 +218,7 @@ export async function callTool(projectDir: string, name: string, raw: unknown): 
     return fail('AI-OFFICE hooks are not running, so the caller cannot be identified. Enable the plugin hooks (/hooks) and retry.');
   }
 
-  const office = createOffice(projectDir);
+  const office = createOffice(projectDir, await runOf(projectDir, name, caller, input));
   await office.init();
   const def = hostTools(office)[name];
   if (!def) return fail(`Unknown tool: ${name}`);
@@ -235,12 +257,13 @@ export async function callTool(projectDir: string, name: string, raw: unknown): 
         'The coordinator cannot review: the verdict must come from an independent agent. Use oficina_call with purpose="review".',
       );
     }
-    // Claude Code vouches for the main session (no agent_id), but only one window
-    // coordinates an open run. `oficina_stop` stays reachable: halt, then takeover.
+    // Claude Code vouches for the main session (no agent_id). Each window
+    // coordinates its own run. `oficina_stop` stays reachable: halt, then takeover.
     if (!OPEN.has(name) && name !== 'oficina_stop') {
       if (!(await seatCoordinator(office, caller.session))) {
         return fail(
-          '[OFICINA] another session coordinates this run. To take over: oficina_stop action="halt", then action="takeover".',
+          '[OFICINA] this session has no run here yet: call oficina_plan and it gets its own. ' +
+            'Only to adopt the open run of a closed session: oficina_stop action="halt", then action="takeover".',
         );
       }
       if (name === 'oficina_plan' || name === 'oficina_dispatch') {

@@ -65,9 +65,17 @@ may still show that old recorded pass: restore write access and start a new run 
 | `codex` (beta) | current repo: `.codex/plugins/ai-office/` + `.agents/plugins/marketplace.json` | the same under `<dir>` | the same under home |
 | `antigravity` (beta) | current repo: `.agents/plugins/ai-office/` | `<dir>/.agents/plugins/ai-office/` | `~/.gemini/config/plugins/ai-office/` |
 
+### What `install` does with your files
+
+- A file you changed is copied to `.bak` (then `.bak.1`, `.bak.2`, ...) before it is replaced. An earlier backup is never overwritten. The command lists the backups it made (`backups` with `--json`).
+- Your own entries are kept: other plugins in a `marketplace.json`, other MCP servers and environment variables, your own hook groups, and a plugin you turned off.
+- Files you added inside the plugin folder stay. Code that a newer version no longer ships is removed only if the office wrote it; a changed copy is backed up first.
+- A file that cannot be read or is not valid JSON stops the install before anything is written.
+- Each plugin folder has a `.ai-office-files.json` listing what the office wrote there. The first install over an older version has no list, so it backs up every file that differs.
+
 Each install prints the remaining steps:
 
-- **OpenCode**: `npm install` in the config directory. The installer pins `ai-office-core` and `ai-office-host-opencode` there to the version of the CLI and keeps the previous `oficina.js` and `package.json` as `.bak`. `ai-office doctor [--target <dir>]` compares what is installed with the CLI.
+- **OpenCode**: `npm install` in the config directory. The installer pins `ai-office-core` and `ai-office-host-opencode` there to the version of the CLI. `ai-office doctor [--target <dir>]` compares what is installed with the CLI.
 - **Claude Code**: `claude plugin marketplace add <folder>`, then `claude plugin install ai-office@ai-office`.
 - **Codex**: `codex plugin add ai-office@<marketplace name>`, then trust the hook in `/hooks`. Other plugins in `marketplace.json` are kept; if the file cannot be read, nothing is changed.
 

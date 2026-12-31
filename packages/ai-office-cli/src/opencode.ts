@@ -5,6 +5,8 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
+import { invalid, isObject, replaceFile } from './safe-write.js';
+
 export const OPENCODE_ENTRY = [
   '// AI-OFFICE plugin for OpenCode. All of it lives in the package; do not add logic here.',
   "export { default } from 'ai-office-host-opencode/v2';",
@@ -38,37 +40,36 @@ function parseManifest(file: string, raw: string): Manifest {
   throw new Error(`${file} is not a JSON object. Fix or move it, then install again. Nothing was changed.`);
 }
 
-/** Writes only when the content differs, keeping the previous file as `.bak`. */
-async function replaceFile(file: string, content: string, previous: string | undefined): Promise<void> {
-  if (previous === content) return;
-  if (previous !== undefined) await fs.copyFile(file, `${file}.bak`);
-  await fs.writeFile(file, content, 'utf-8');
-}
-
-/** Installs into an OpenCode config directory and returns the entry file. */
-export async function writeOpenCodeInstall(configDir: string, version: string): Promise<string> {
+/** Installs into an OpenCode config directory. */
+export async function writeOpenCodeInstall(
+  configDir: string,
+  version: string,
+): Promise<{ entry: string; backups: string[] }> {
   const entry = path.join(configDir, 'plugins', 'oficina.js');
   const manifestFile = path.join(configDir, 'package.json');
 
   // Read everything before writing anything.
-  const previousEntry = await readIfPresent(entry);
+  await readIfPresent(entry);
   const previousManifest = await readIfPresent(manifestFile);
   // Without its own package.json, `npm install` walks up and installs into a
   // parent project.
   const manifest: Manifest =
     previousManifest === undefined ? { private: true } : parseManifest(manifestFile, previousManifest);
+  if (manifest.dependencies !== undefined && !isObject(manifest.dependencies)) {
+    throw invalid(manifestFile, 'has a "dependencies" entry that is not an object');
+  }
   const outdated = OPENCODE_PACKAGES.some((name) => manifest.dependencies?.[name] !== version);
 
-  await fs.mkdir(path.dirname(entry), { recursive: true });
-  await replaceFile(entry, OPENCODE_ENTRY, previousEntry);
+  const backups: string[] = [];
+  await replaceFile(entry, Buffer.from(OPENCODE_ENTRY), backups);
   if (outdated) {
     manifest.dependencies = {
       ...manifest.dependencies,
       ...Object.fromEntries(OPENCODE_PACKAGES.map((name) => [name, version])),
     };
-    await replaceFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n', previousManifest);
+    await replaceFile(manifestFile, Buffer.from(JSON.stringify(manifest, null, 2) + '\n'), backups);
   }
-  return entry;
+  return { entry, backups };
 }
 
 export interface Finding {

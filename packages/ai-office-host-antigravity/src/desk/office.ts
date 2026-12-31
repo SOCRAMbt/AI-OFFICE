@@ -25,15 +25,17 @@ export const OFFICE_SERVER = 'ai-office_office';
 /** Name the core trusts to deploy the first delegator. */
 export const COORDINATOR = 'build';
 
-export function createOffice(projectDir: string): Office {
+/** `runKey` selects the run of one session (engine `findRunKey`); without it, the default run. */
+export function createOffice(projectDir: string, runKey?: string): Office {
   return new Office({
     cwd: projectDir,
+    runKey,
     agentsDir: path.join('.oficina', 'agents'),
     // Only Antigravity can start a subagent: the engine leaves a ticket and the
     // coordinator launches it with invoke_subagent.
     spawner: async ({ agentId, cardId, prompt }) => {
       if (!agentId) return false;
-      const office = createOffice(projectDir);
+      const office = createOffice(projectDir, runKey);
       await office.init();
       const ticket = await issueTicket(office, { kind: 'work', agentId, cardId: cardId || null, prompt });
       return { id: ticketSessionKey(ticket.id) };

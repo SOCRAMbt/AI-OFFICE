@@ -523,7 +523,7 @@ export function buildTools(office: Office, hooks: ToolHooks = {}): Record<string
               ? `✅ **${closed.reason}**`
               : `❌ **${closed.reason}**`,
             "",
-            "La salida completa de cada comando quedó en `.oficina/artifacts/<card>/gates.md`.",
+            "La salida completa de cada comando quedó en `" + off.officeRel + "/artifacts/<card>/gates.md`.",
           ].join("\n"),
           metadata: {
             cardId: args.cardId,

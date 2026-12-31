@@ -70,16 +70,17 @@ export const ticketKey = ticketSessionKey;
 /** Matches the line the coordinator passes as the `Agent` prompt. */
 export const TICKET_PATTERN = /AI-OFFICE ticket (tk-[0-9a-f]{12})/;
 
-export function createOffice(projectDir: string): Office {
+export function createOffice(projectDir: string, runKey?: string): Office {
   return new Office({
     cwd: projectDir,
+    runKey,
     agentsDir: AGENTS_DIR,
     // The server process cannot launch a subagent itself. It records a ticket;
     // the coordinator launches it with the Agent tool and the hook fills in
     // the briefing.
     spawner: async ({ agentName, prompt, agentId, cardId }) => {
       if (!agentId) return false;
-      const office = createOffice(projectDir);
+      const office = createOffice(projectDir, runKey);
       await office.init();
       const ticket = await addTicket(office, {
         kind: 'work',

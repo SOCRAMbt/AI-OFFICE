@@ -18,6 +18,8 @@ import {
   analyzeShellCommand,
   checkCall,
   claimLaunch,
+  findRunKey,
+  isForeignRun,
   isRunOpen,
   owed,
   pickAssist,
@@ -35,6 +37,7 @@ import { CALLER_KEY, OFFICE_SERVER, coordinatorId, createOffice, projectOf, stam
 export interface HookEvent {
   conversationId?: string;
   rootConversationId?: string;
+  parentConversationId?: string;
   workspacePaths?: string[];
   cwd?: string;
   hookEventName?: string;
@@ -47,10 +50,17 @@ export interface HookEvent {
 export type HookOutput = Record<string, unknown>;
 
 const EAGER_PREFIX = `mcp_${OFFICE_SERVER}_`;
-const WRITE_TOOLS = new Set(['write_file', 'edit_file']);
+// Tool names the installed app 2.36 records in its transcripts; `code_action`
+// is the step type the docs say matchers may see for the same writes.
+const WRITE_TOOLS = new Set([
+  'write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'code_action',
+]);
 const LAUNCH_TOOLS = new Set(['invoke_subagent', 'define_subagent']);
 /** Everything else a member calls is unclassified, so it is denied. */
-const HARMLESS = new Set(['read_file', 'search_web', 'send_message', 'manage_task']);
+const HARMLESS = new Set([
+  'read_file', 'view_file', 'list_dir', 'grep_search', 'find_by_name', 'read_url_content',
+  'search_web', 'send_message', 'manage_task',
+]);
 const PATH_KEY = /^(path|file_?path|target_?file|target_?path|absolute_?path|file_?name)$/i;
 const MAX_MEMBER_BLOCKS = 3;
 const MAX_STOP_BLOCKS = 10;
@@ -64,13 +74,33 @@ const workspacesOf = (event: HookEvent): string[] =>
 const isChild = (event: HookEvent): boolean =>
   Boolean(event.rootConversationId) && event.rootConversationId !== event.conversationId;
 
-/** The office of the event, or nothing when the project has none. */
+/** A subagent works in the run of the conversation that launched it. */
+const mainSession = (event: HookEvent): string =>
+  event.rootConversationId || event.parentConversationId || event.conversationId || '';
+
+/** The office of the event's session, or nothing when the project has none. */
 async function openOffice(event: HookEvent): Promise<Office | undefined> {
-  const office = createOffice(projectOf(workspacesOf(event), event.cwd || process.cwd()));
+  const project = projectOf(workspacesOf(event), event.cwd || process.cwd());
+  const office = createOffice(project, await findRunKey(project, mainSession(event)));
   return (await office.openExisting()) ? office : undefined;
 }
 
-export async function handle(name: string, event: HookEvent): Promise<HookOutput> {
+/** The app records some string arguments JSON-encoded; the guard needs the value. */
+function decoded(value: unknown): unknown {
+  if (typeof value !== 'string' || !value.startsWith('"') || !value.endsWith('"')) return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+export async function handle(name: string, raw: HookEvent): Promise<HookOutput> {
+  const args = raw.toolCall?.args;
+  const event: HookEvent = args
+    ? { ...raw, toolCall: { ...raw.toolCall, args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, decoded(v)])) } }
+    : raw;
   if (name === 'PreToolUse') return preTool(event);
   if (name === 'PostToolUse') return postTool(event);
   if (name === 'PreInvocation') return preInvocation(event);
@@ -142,6 +172,8 @@ async function preTool(event: HookEvent): Promise<HookOutput> {
     } catch {
       // The core guard decides what a corrupt state allows.
     }
+    // A bystander is nobody's member; office state and host config stay protected.
+    if (state && isBystander(state, event)) call.isChild = false;
     const member = state ? Boolean(state.sessions[call.sessionId]) || (call.isChild && isRunOpen(state)) : false;
     if (name === 'run_command' && !call.command && member) return deny('I cannot read that command, so it does not run.');
     if (WRITE_TOOLS.has(name) && call.paths.length === 0 && member) {
@@ -167,7 +199,7 @@ async function preTool(event: HookEvent): Promise<HookOutput> {
     if (HARMLESS.has(name)) return {};
     return deny(`the office state cannot be read: ${(error as Error).message}`);
   }
-  if (!isRunOpen(state)) return {};
+  if (!isRunOpen(state) || isBystander(state, event)) return {};
   const member = Boolean(state.sessions[call.sessionId]) || call.isChild;
   if (LAUNCH_TOOLS.has(name)) {
     if (member) return deny('only the coordinator launches agents. Ask peers through oficina_bus.');
@@ -178,12 +210,24 @@ async function preTool(event: HookEvent): Promise<HookOutput> {
   return {};
 }
 
+/** A session that is not part of the open run: that run's rules do not bind it. */
+const isBystander = (state: OfficeState, event: HookEvent): boolean =>
+  isForeignRun(state, mainSession(event)) && !state.sessions[event.conversationId ?? ''];
+
 /** Every entry needs a ticket; all of them are reserved or none is. */
 async function launch(office: Office, args: Record<string, unknown>): Promise<HookOutput> {
   // The argument shape of invoke_subagent is not documented: a list of entries
   // under any key, or a single entry.
-  const key = Object.keys(args).find((k) => Array.isArray(args[k]));
-  const entries = (key ? args[key] : [args]) as Array<Record<string, unknown>>;
+  let list = args;
+  if (typeof args.Subagents === 'string') {
+    try {
+      list = { ...args, Subagents: JSON.parse(args.Subagents) as unknown };
+    } catch {
+      return deny('invoke_subagent: Subagents is not valid JSON. Send it as a list of entries.');
+    }
+  }
+  const key = Object.keys(list).find((k) => Array.isArray(list[k]));
+  const entries = (key ? list[key] : [list]) as Array<Record<string, unknown>>;
   const claimed: string[] = [];
   const launched: Array<Record<string, unknown>> = [];
   const refuse = async (reason: string): Promise<HookOutput> => {
@@ -279,12 +323,15 @@ async function preInvocation(event: HookEvent): Promise<HookOutput> {
   });
   if (fresh.length === 0) return {};
   return {
+    // `InjectedStep.systemMessage` is a message, not a string: a string is not parsed.
     injectSteps: [
       {
-        systemMessage:
-          `AI-OFFICE bus: ${fresh.length} new message(s) for ${agentId}: ` +
-          fresh.map((m) => `[${m.kind}] from ${m.from} about ${m.subject || '-'} (id ${m.id})`).join('; ') +
-          '. Read them with oficina_bus action=receive.',
+        systemMessage: {
+          systemMessage:
+            `AI-OFFICE bus: ${fresh.length} new message(s) for ${agentId}: ` +
+            fresh.map((m) => `[${m.kind}] from ${m.from} about ${m.subject || '-'} (id ${m.id})`).join('; ') +
+            '. Read them with oficina_bus action=receive.',
+        },
       },
     ],
   };

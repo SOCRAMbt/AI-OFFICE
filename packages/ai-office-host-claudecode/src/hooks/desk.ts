@@ -13,6 +13,8 @@ import {
   analyzeShellCommand,
   checkCall,
   claimLaunch,
+  findRunKey,
+  isForeignRun,
   isRunOpen,
   locateOffice,
   type Card,
@@ -38,18 +40,19 @@ import { pickAssist, sendToAssist } from '../office/assist.js';
 import { CALLER_KEY } from '../office/tools.js';
 import { issueReceipt } from '../office/receipt.js';
 // @ts-expect-error plain ESM hook script without types
-import { handle as agentLimits } from '../../hooks/office.mjs';
+import { aliveTasks, free, handle as agentLimits, isGone, retake } from '../../hooks/office.mjs';
 
 export interface HookInput {
   hook_event_name: string;
   session_id: string;
   cwd?: string;
+  transcript_path?: string;
   agent_id?: string;
   agent_type?: string;
   tool_name?: string;
   tool_use_id?: string;
   tool_input?: Record<string, unknown>;
-  background_tasks?: Array<{ type: string }>;
+  background_tasks?: Array<{ type: string; id?: string }>;
 }
 
 export type HookOutput = Record<string, unknown>;
@@ -81,11 +84,16 @@ export async function handle(input: HookInput, projectDir: string): Promise<Hook
   const event = input.hook_event_name;
   const tool = input.tool_name ?? '';
 
+  // An agent taken for dead that acts again takes its slot back.
+  if (event === 'PreToolUse' && input.agent_id) retake(input.session_id, input.agent_id);
+
   // Identity is stamped on every office call, office or not: it is what lets the
   // server trust the caller.
   if (event === 'PreToolUse' && OFFICE_TOOL.test(tool)) {
     const session = input.session_id;
     const agent = input.agent_id ?? null;
+    // A launch is about to be reserved: give back the slots of stopped agents first.
+    if (!agent && /oficina_(dispatch|call)$/.test(tool)) await reap(await openOffice(projectDir, session), input);
     const receipt = await issueReceipt({
       tool: tool.replace(OFFICE_TOOL, ''),
       toolUseId: input.tool_use_id ?? null,
@@ -98,7 +106,15 @@ export async function handle(input: HookInput, projectDir: string): Promise<Hook
     });
   }
 
-  const office = await openOffice(projectDir);
+  if (event === 'PostToolUse' && tool === 'TaskStop') {
+    const stopped = String(input.tool_input?.task_id ?? '');
+    free(input.session_id, (id: string) => id === stopped);
+    const own = await openOffice(projectDir, input.session_id);
+    if (own) await releaseSeats(own, (id) => id === stopped);
+    return {};
+  }
+
+  const office = await openOffice(projectDir, input.session_id);
   if (event === 'SubagentStop') {
     // One program decides: the slot is freed only if the desk lets the agent go.
     const output = office ? await memberStop(office, input) : {};
@@ -108,27 +124,57 @@ export async function handle(input: HookInput, projectDir: string): Promise<Hook
   if (!office) return {};
 
   if (event === 'PreToolUse') {
-    if (AGENT.has(tool)) return brief(office, input);
-    if (FILE_TOOLS.has(tool) || SHELL.has(tool)) return guard(office, input);
-    if (tool.startsWith('mcp__')) return guardMcp(office, input);
+    // Someone else's run never restricts this session; only its state is protected.
+    const foreign = !office.runKey && (await office.loadState().then((s) => isForeignRun(s, input.session_id), () => false));
+    if (AGENT.has(tool)) return foreign && !TICKET_PATTERN.test(String(input.tool_input?.prompt ?? '')) ? {} : brief(office, input);
+    if (FILE_TOOLS.has(tool) || SHELL.has(tool)) return guard(office, input, foreign);
+    if (tool.startsWith('mcp__')) return foreign ? {} : guardMcp(office, input);
     return {};
   }
   if (event === 'PostToolUse' || event === 'PostToolUseFailure') return deliver(office, input);
-  if (event === 'Stop') return coordinatorStop(office, input);
+  if (event === 'Stop') {
+    const alive = aliveTasks(input);
+    // Only the run's coordinator lists all of its agents: another session's list says nothing.
+    if (alive && (await office.loadState()).coordinator?.sessionId === input.session_id) {
+      await releaseSeats(office, (id) => !alive.has(id));
+    }
+    return coordinatorStop(office, input);
+  }
   return {};
 }
 
-/** This project's Claude Code office, or nothing. Looks only upwards and creates nothing. */
-async function openOffice(projectDir: string): Promise<Office | undefined> {
+/** Frees the seats of subagents that will never send SubagentStop. */
+async function releaseSeats(office: Office, gone: (ccAgentId: string) => boolean): Promise<void> {
+  const dead = (state: OfficeState) =>
+    Object.entries(state.sessions)
+      .filter(([key, seat]) => key.startsWith('cc:') && !seat.released && gone(key.slice(3)))
+      .map(([key]) => key);
+  if (dead(await office.loadState()).length === 0) return;
+  await office.runUnderLock(async (state) => {
+    for (const key of dead(state)) await office.retireSeat(state, key);
+    await office.saveState(state);
+  });
+}
+
+async function reap(office: Office | undefined, input: HookInput): Promise<void> {
+  if (office) await releaseSeats(office, (id) => isGone(input.transcript_path, id));
+}
+
+/** This session's Claude Code office, or nothing. Looks only upwards and creates nothing. */
+async function openOffice(projectDir: string, session: string): Promise<Office | undefined> {
   // Runs after every tool of every project, so the cheap test comes first.
   const root = locateOffice(projectDir);
-  if (!root || !existsSync(path.join(root, '.oficina', 'cc', 'registry.json'))) return undefined;
-  const office = createOffice(projectDir);
+  if (!root) return undefined;
+  const runKey = await findRunKey(projectDir, session);
+  const run = runKey ? path.join('runs', runKey) : '';
+  if (!existsSync(path.join(root, '.oficina', run, 'cc', 'registry.json'))) return undefined;
+  const office = createOffice(projectDir, runKey);
   return (await office.openExisting().catch(() => false)) && hasRegistry(office) ? office : undefined;
 }
 
 /** Replaces a ticket line with the full briefing, so the coordinator cannot alter it. */
 async function brief(office: Office, input: HookInput): Promise<HookOutput> {
+  await reap(office, input);
   const id = TICKET_PATTERN.exec(String(input.tool_input?.prompt ?? ''))?.[1];
   if (!id) {
     const state = await office.loadState();
@@ -195,9 +241,10 @@ function guardCall(input: HookInput, stale = false): GuardCall {
   };
 }
 
-async function guard(office: Office, input: HookInput): Promise<HookOutput> {
+async function guard(office: Office, input: HookInput, foreign: boolean): Promise<HookOutput> {
   const seat = input.agent_id ? await seatOf(office, input.agent_id) : undefined;
   const call = guardCall(input, seat ? isStale(seat.member, seat.state) : false);
+  if (foreign) call.isChild = false;
   // A worker that has not joined has no scope yet, so it has no write access.
   if (!seat && input.agent_type === 'ai-office:worker') {
     if (call.paths.length > 0 || analyzeShellCommand(call.command ?? '').length > 0) {

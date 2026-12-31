@@ -34,6 +34,7 @@
  * idempotencia) sean verdad en vez de una intencion.
  */
 
+import { randomBytes } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {logger} from './log.js'
@@ -93,20 +94,103 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** Cuánto puede quedar un lock sin archivo de dueño: es el hueco entre `mkdir` y la escritura. */
+const UNOWNED_GRACE_MS = 2_000
+
+/** `owner-<pid>-<token>`, o el `meta.json` de la versión anterior. */
+const isOwnerFile = (name: string): boolean => name === "meta.json" || name.startsWith("owner-")
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
+async function ownerPid(lockPath: string, name: string): Promise<number> {
+  if (name.startsWith("owner-")) return Number(name.split("-")[1])
+  const raw = await fs.readFile(name ? path.join(lockPath, name) : lockPath, "utf8").catch(() => "")
+  return Number(/"pid":(\d+)/.exec(raw)?.[1] ?? Number.NaN)
+}
+
 /**
- * Mutex por directorio.
+ * Libera un lock cuyo dueño murió (ya) o dejó de dar señales (`staleMs`).
+ *
+ * Solo borra el directorio quien logró borrar el archivo del dueño muerto, así
+ * que dos rompedores no pueden llevarse puesto el lock del siguiente.
+ */
+async function breakIfAbandoned(lockPath: string, staleMs: number): Promise<boolean> {
+  const stat = await fs.stat(lockPath)
+  const abandoned = async (file: string, pid: number, mtimeMs: number): Promise<boolean> =>
+    (Number.isInteger(pid) && !isAlive(pid)) || Date.now() - mtimeMs > (file ? staleMs : Math.min(staleMs, UNOWNED_GRACE_MS))
+
+  if (!stat.isDirectory()) {
+    // Lock-archivo de una versión anterior. `unlink` no puede borrar un directorio.
+    if (!(await abandoned(lockPath, await ownerPid(lockPath, ""), stat.mtimeMs))) return false
+    await fs.unlink(lockPath)
+    return true
+  }
+
+  const owner = (await fs.readdir(lockPath)).find(isOwnerFile)
+  if (!owner) {
+    if (!(await abandoned("", Number.NaN, stat.mtimeMs))) return false
+    // Si entretanto apareció un dueño, `rmdir` falla: el directorio no está vacío.
+    await fs.rmdir(lockPath)
+    return true
+  }
+  const file = path.join(lockPath, owner)
+  const { mtimeMs } = await fs.stat(file)
+  if (!(await abandoned(file, await ownerPid(lockPath, owner), mtimeMs))) return false
+  await fs.unlink(file)
+  await removeLockDir(lockPath)
+  return true
+}
+
+/** `rmdir` con reintento: en Windows un antivirus puede retenerlo un instante. */
+async function removeLockDir(lockPath: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rmdir(lockPath)
+      return
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === "ENOENT") return
+      if (attempt >= 5 || code === "ENOTEMPTY") {
+        log.warn("rmdir failed", { error: String(err) })
+        return
+      }
+      await sleep(20 * (attempt + 1))
+    }
+  }
+}
+
+/** Intenta una vez. Devuelve el archivo de dueño si el lock quedó tomado. */
+async function tryLock(lockPath: string): Promise<string | undefined> {
+  await fs.mkdir(lockPath)
+  const name = `owner-${process.pid}-${randomBytes(6).toString("hex")}`
+  const file = path.join(lockPath, name)
+  await fs.writeFile(file, "", { flag: "wx" })
+  // Entre `mkdir` y la escritura otro pudo dar el directorio por huérfano.
+  const owners = (await fs.readdir(lockPath)).filter(isOwnerFile)
+  if (owners.length === 1 && owners[0] === name) return file
+  await fs.rm(file, { force: true })
+  return undefined
+}
+
+/**
+ * Mutex por directorio, entre procesos.
  *
  * `mkdir` es atomico: de miles de procesos, uno solo recibe exito. Los
  * demas ven `EEXIST` y esperan.
  *
  * ## Locks vencidos
  *
- * Si el proceso que tomo el lock muere, el directorio queda ahi para
- * siempre. Por eso un lock mas viejo que `staleMs` se rompe: se asume que
- * su dueno murio. Sin eso, un crash deja la oficina trabada para siempre,
- * que es peor que el riesgo de romper un lock de otro proceso vivo (y ese
- * proceso, si sigue vivo, esta haciendo su trabajo y no necesita el lock
- * para otra cosa).
+ * El dueño se identifica con su pid y renueva la fecha de su archivo mientras
+ * trabaja. Un pid muerto se rompe en el acto; un pid vivo, solo si dejó de
+ * renovar por `staleMs` (el pid fue reusado o el proceso está colgado). Un
+ * dueño vivo que tarda más que `staleMs` conserva el lock.
  */
 export async function withLock<T>(
   lockPath: string,
@@ -122,158 +206,48 @@ export async function withLock<T>(
   // falla con ENOENT si el padre falta.
   await fs.mkdir(path.dirname(lockPath), { recursive: true })
 
-  let acquired = false
-  while (Date.now() < deadline) {
+  let owner: string | undefined
+  while (!owner && Date.now() < deadline) {
     try {
-      await fs.mkdir(lockPath)
-      acquired = true
-      const metaPath = path.join(lockPath, "meta.json")
-      await fs.writeFile(metaPath, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), "utf8").catch((err) => log.warn("write lock meta failed", { error: String(err) }))
-      break
+      owner = await tryLock(lockPath)
+      if (owner) break
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
-      if (code === "EEXIST") {
-        // Alguien mas tiene el lock. Normal.
-      } else if (code === "EPERM") {
-        // ── Trampa de Windows ──
-        //
-        // Cuando el dueno anterior esta borrando el lock, un `mkdir`
-        // concurrente no da EEXIST: da EPERM, porque el path existe pero
-        // esta en un estado invalido. Es una carrera transitoria, no un
-        // error de permisos: se reintenta.
-        //
-        // Sin este caso, en Windows dos emisores concurrentes del bus se
-        // rompian con EPERM en vez de serializarse.
-      } else {
-        throw err
-      }
-
-      // ¿El lock esta vencido?
-      try {
-        const stat = await fs.stat(lockPath)
-        if (Date.now() - stat.mtimeMs > staleMs) {
-          let isProcessAlive = false
-          try {
-            const metaContent = await fs.readFile(path.join(lockPath, "meta.json"), "utf8")
-            const meta = JSON.parse(metaContent)
-            if (typeof meta.pid === "number") {
-              try {
-                process.kill(meta.pid, 0)
-                isProcessAlive = true
-              } catch (killErr) {
-                if ((killErr as NodeJS.ErrnoException).code === "EPERM") {
-                  isProcessAlive = true
-                } else {
-                  isProcessAlive = false
-                }
-              }
-            }
-          } catch {
-            isProcessAlive = false
-          }
-
-          if (!isProcessAlive) {
-            const staleName = `${lockPath}.stale.${process.pid}.${Date.now()}`
-            try {
-              await fs.rename(lockPath, staleName)
-              await fs.rm(staleName, { recursive: true, force: true }).catch((err) => log.warn("cleanup stale lock failed", { error: String(err) }))
-            } catch (renameErr) {
-              // Si rename falló porque OTRO proceso ya renombró/borró el lock,
-              // NO intentar rm(lockPath) — el lock ya no existe.
-              // Solo loguear y continuar (el otro proceso se encargó).
-              log.debug("stale lock already handled by another process", { lockPath, error: String(renameErr) })
-              continue
-            }
-            continue
-          }
-        }
-      } catch {
-        // El lock desaparecio entre el mkdir y el stat: reintentar.
-        continue
-      }
-
-      // Espera con jitter: evita que los procesos se alineen en la carrera.
-      await sleep(15 + Math.floor(Math.random() * 35))
+      // En Windows, un `mkdir` contra un lock que se está borrando da EPERM en
+      // vez de EEXIST. ENOENT: nos sacaron el directorio antes de firmarlo.
+      if (code !== "EEXIST" && code !== "EPERM" && code !== "EACCES" && code !== "ENOENT") throw err
+      // El lock puede desaparecer mientras se lo mira: se reintenta.
+      if (await breakIfAbandoned(lockPath, staleMs).catch(() => false)) continue
     }
+    // Espera con jitter: evita que los procesos se alineen en la carrera.
+    await sleep(15 + Math.floor(Math.random() * 35))
   }
 
-  if (!acquired) {
-    throw new Error(`[oficina] no se pudo tomar el lock ${lockPath} en ${timeoutMs}ms`)
+  if (!owner) {
+    throw new Error(
+      `[oficina] no se pudo tomar el lock ${lockPath} en ${timeoutMs}ms: otro proceso lo está usando. Reintentá la operación.`,
+    )
   }
 
+  const heartbeat = setInterval(() => {
+    const now = new Date()
+    void fs.utimes(owner, now, now).catch(() => undefined)
+  }, Math.max(20, Math.floor(staleMs / 4)))
   try {
     return await fn()
   } finally {
-    const metaPath = path.join(lockPath, "meta.json")
-    await fs.rm(metaPath, { force: true }).catch((err) => log.warn("cleanup meta failed", { error: String(err) }))
-    await fs.rmdir(lockPath).catch(async (err) => {
-      log.warn("rmdir failed", { error: String(err) })
-      await fs.rm(lockPath, { recursive: true, force: true }).catch((e) => log.warn("rm lock failed", { error: String(e) }))
+    clearInterval(heartbeat)
+    // Si el archivo ya no está, el lock no es nuestro: no se toca.
+    const mine = await fs.unlink(owner).then(() => true, (err) => {
+      log.warn("release lock failed", { error: String(err) })
+      return false
     })
+    if (mine) await removeLockDir(lockPath)
   }
 }
 
-/**
- * Lock exclusivo por archivo con `O_EXCL` (`fs.open` con `wx`), con TTL.
- *
- * `withLock` usa directorios (`mkdir`), que es atómico pero persiste como
- * directorio y el stale-break consulta solo mtime. `withWxLock` crea un
- * archivo-lock: único en disco, con pid adentro, TTL por mtime y breaker
- * de locks vencidos — un proceso muerto deja
- * el lock un rato, pero no para siempre, igual que el mkdir-lock.
- *
- * En Windows, `EPERM` sobre un lock que otro proceso está borrando es
- * transitorio: se reintenta. `EACCES` también se trata como transitorio.
- */
-export async function withWxLock<T>(
-  lockFile: string,
-  fn: () => Promise<T>,
-  options: LockOptions = {},
-): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? 30_000
-  const staleMs = options.staleMs ?? 30_000
-  const deadline = Date.now() + timeoutMs
-
-  await fs.mkdir(path.dirname(lockFile), { recursive: true })
-
-  let handle: Awaited<ReturnType<typeof fs.open>> | undefined
-  while (Date.now() < deadline && !handle) {
-    try {
-      handle = await fs.open(lockFile, "wx")
-      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), "utf8")
-      break
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === "EEXIST" || code === "EPERM" || code === "EACCES") {
-        // Lock tomado (o Windows pasando por un rename). Breaker de vencidos:
-        try {
-          const stat = await fs.stat(lockFile)
-          if (Date.now() - stat.mtimeMs > staleMs) {
-            await fs.rm(lockFile, { force: true }).catch((err) => log.warn("rm stale wx-lock failed", { error: String(err) }))
-            continue
-          }
-        } catch {
-          // Desapareció entre open y stat: reintentar.
-          continue
-        }
-        await sleep(15 + Math.floor(Math.random() * 35))
-        continue
-      }
-      throw err
-    }
-  }
-
-  if (!handle) {
-    throw new Error(`[oficina] no se pudo tomar el wx-lock ${lockFile} en ${timeoutMs}ms`)
-  }
-
-  try {
-    return await fn()
-  } finally {
-    await handle.close().catch((err) => log.warn("close wx handle failed", { error: String(err) }))
-    await fs.rm(lockFile, { force: true }).catch((err) => log.warn("rm wx-lock failed", { error: String(err) }))
-  }
-}
+/** Nombre histórico: es el mismo mutex. Dos mecanismos sobre una misma ruta no se excluyen bien. */
+export const withWxLock = withLock
 
 /**
  * Asigna un numero de secuencia unico dentro de un directorio.

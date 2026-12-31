@@ -3,7 +3,7 @@
 // Dependency-free. Active only after the user runs /ai-office:run.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -13,6 +13,74 @@ const PENDING_TTL_MS = 60_000;
 const MAX_GATE_FAILURES = 3;
 /** First release where a hook entry can declare `onFailure: "block"`. */
 const MIN_CLAUDE = [2, 1, 295];
+
+/** A subagent silent for this long is taken for dead; if it acts again it takes its slot back. */
+const IDLE_AGENT_MS = 30 * 60_000;
+
+/**
+ * True when a subagent no longer works. TaskStop, the user's interrupt and a
+ * crash send no SubagentStop, so its own transcript is the only witness.
+ */
+export function isGone(transcriptPath, agentId) {
+  if (!transcriptPath) return false;
+  const file = path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents', `agent-${String(agentId).replace(/[^\w-]/g, '_')}.jsonl`);
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const { size, mtimeMs } = fstatSync(fd);
+    if (Date.now() - mtimeMs > IDLE_AGENT_MS) return true;
+    const tail = Buffer.alloc(Math.min(size, 65_536));
+    readSync(fd, tail, 0, tail.length, size - tail.length);
+    const content = JSON.parse(tail.toString('utf8').trimEnd().split('\n').at(-1)).message?.content;
+    const text = typeof content === 'string' ? content : content?.[0]?.text;
+    return String(text ?? '').startsWith('[Request interrupted by user');
+  } catch {
+    // Unknown is not dead.
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Moves the running agents that `gone` names to `stopped`, freeing their slots. */
+function drop(state, gone) {
+  const dead = state.running.filter(gone);
+  if (dead.length === 0) return false;
+  state.running = state.running.filter((a) => !dead.includes(a));
+  (state.stopped ??= []).push(...dead);
+  return true;
+}
+
+export function free(sessionId, gone) {
+  if (!load(sessionId)?.active) return;
+  withLock(sessionId, () => {
+    const state = load(sessionId);
+    if (drop(state, gone)) save(sessionId, state);
+  });
+}
+
+/** A stopped agent works again: it takes its slot again. */
+function revive(state, agentId) {
+  if (!state.stopped?.includes(agentId)) return false;
+  state.stopped = state.stopped.filter((a) => a !== agentId);
+  state.running.push(agentId);
+  return true;
+}
+
+export function retake(sessionId, agentId) {
+  const state = load(sessionId);
+  if (!state?.active || !state.stopped?.includes(agentId)) return;
+  withLock(sessionId, () => {
+    const current = load(sessionId);
+    if (revive(current, agentId)) save(sessionId, current);
+  });
+}
+
+/** The background subagents a Stop event lists as alive, or nothing to judge by. */
+export function aliveTasks(input) {
+  if (!Array.isArray(input.background_tasks)) return undefined;
+  return new Set(input.background_tasks.filter((t) => t.type === 'subagent').map((t) => t.id));
+}
 
 /** Flags are read only before the task text, so the task may mention them freely. */
 export function parseFlags(prompt) {
@@ -206,6 +274,9 @@ export function handle(input) {
   if (!load(id)?.active) return {};
 
   if (event === 'Stop') {
+    // Foreground agents are over by now, and the live background ones are listed.
+    const alive = aliveTasks(input);
+    if (alive) free(id, (agent) => !alive.has(agent));
     // A background subagent is still working: Claude stops again when it reports back.
     if (input.background_tasks?.some((task) => task.type === 'subagent')) return {};
     const state = load(id);
@@ -242,6 +313,7 @@ export function handle(input) {
     // starts and sends no hook. It is kept after that, so a late approval is still counted.
     const fresh = (p) => Date.now() - p.at < PENDING_TTL_MS;
     const waiting = state.pending.filter(fresh).length;
+    if (event === 'PreToolUse') drop(state, (agent) => isGone(input.transcript_path, agent));
     let result = {};
     if (event === 'PreToolUse' && SPAWN_TOOLS.has(input.tool_name)) {
       const busy = state.running.length + waiting;
@@ -255,8 +327,7 @@ export function handle(input) {
       }
     } else if (event === 'SubagentStart' && state.stopped?.includes(input.agent_id)) {
       // Resumed with SendMessage: it works again, so it takes its slot again.
-      state.stopped = state.stopped.filter((a) => a !== input.agent_id);
-      state.running.push(input.agent_id);
+      revive(state, input.agent_id);
     } else if (event === 'SubagentStart' && state.pending.length) {
       state.pending.splice(Math.max(0, state.pending.findIndex(fresh)), 1);
       state.running.push(input.agent_id);

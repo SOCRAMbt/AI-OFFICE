@@ -56,22 +56,27 @@ describe('identity stamped by the hook (D2)', () => {
   })
 })
 
-describe('one coordinator (D8)', () => {
-  it('keeps a second root conversation from planning, gating or replacing it', async () => {
+describe('one coordinator per run (D8)', () => {
+  it('keeps a second root conversation from gating, dispatching or replacing it', async () => {
     const ws = workspace()
     await openRun(ws)
+    const before = await state(ws)
     const second = { rootConversationId: 'conv-other' }
     for (const [tool, args] of [
-      ['oficina_plan', { objective: 'mine', cards: [card('T-09', 'z')] }],
       ['oficina_gate', { cardId: 'T-01' }],
       ['oficina_dispatch', {}],
     ] as const) {
       const out = await office(ws, 'conv-other', tool, args, second)
-      expect(out.text, tool).toContain('OFICINA')
+      expect(out.isError, tool).toBe(true)
+      expect(out.text, tool).toContain('oficina_plan')
     }
+    // Planning opens a run of its own instead of being refused.
+    const planned = await office(ws, 'conv-other', 'oficina_plan', { objective: 'mine', cards: [card('T-09', 'z')] }, second)
+    expect(planned.isError, planned.text).toBeFalsy()
     const after = await state(ws)
     expect(after.coordinator?.sessionId).toBe(ROOT)
-    expect(Object.keys(after.cards)).toEqual(['T-00', 'T-01'])
+    expect(after.objective).toBe(before.objective)
+    expect(after.cards).toEqual(before.cards)
   })
 })
 

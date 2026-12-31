@@ -165,15 +165,17 @@ export function updateRegistry<T>(office: Office, mutate: (registry: Registry) =
 
 export const sessionKey = (agent: string): string => `codex:${agent}`;
 
-export function createOffice(projectDir: string): Office {
+/** `runKey` selects the run of one session (engine `findRunKey`); without it, the default run. */
+export function createOffice(projectDir: string, runKey?: string): Office {
   return new Office({
     cwd: projectDir,
+    runKey,
     agentsDir: path.join('.oficina', 'agents'),
     // The server cannot launch a subagent. It issues a ticket; the coordinator
     // launches it with `spawn_agent` and the subagent joins with the ticket.
     spawner: async ({ prompt, agentId, cardId }) => {
       if (!agentId) return false;
-      const office = createOffice(projectDir);
+      const office = createOffice(projectDir, runKey);
       await office.init();
       const ticket = await issueTicket(office, { kind: 'work', agentId, cardId: cardId || null, prompt });
       return { id: ticketSessionKey(ticket.id) };

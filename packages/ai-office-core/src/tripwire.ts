@@ -279,7 +279,7 @@ export class Tripwire {
    */
   private isEngineChange(relative: string, signature: string | undefined): boolean {
     if (!relative.startsWith(".oficina/")) return false
-    if (/^\.oficina\/(bus|inbox)\/|\.tmp$|\.locks?(\/|$)/.test(relative)) return true
+    if (/^\.oficina\/(bus|inbox)\/|\.tmp$|\.sig$|\.locks?(\/|$)/.test(relative)) return true
     return signature !== undefined && isEngineWrite(path.join(this.root, relative), signature)
   }
 

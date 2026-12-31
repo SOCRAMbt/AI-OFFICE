@@ -1,5 +1,12 @@
 # ai-office-host-opencode
 
+## Unreleased
+
+### Fixed
+- A turn end is read from `session.execution.succeeded`: OpenCode 2.6.7 does not emit `session.idle`, so idle handling never ran.
+- The coordinator is not resumed while a seated agent is running.
+- Each root session has its own run; another session no longer refuses its plan or its subagents.
+
 ## 5.6.1 - 2026-12-30
 
 ### Changed

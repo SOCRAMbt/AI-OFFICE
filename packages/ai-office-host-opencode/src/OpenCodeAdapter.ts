@@ -45,6 +45,7 @@ import { z } from 'zod';
 import { existsSync } from 'node:fs';
 import { CALL_DESCRIPTION, callArgs, callToDesk, type CallHost } from './deskTools.js';
 import { freeFinishedSeats, SEAT_TOOLS } from './seats.js';
+import { Runs } from './runs.js';
 import { announceMail, onSeatIdle, onSessionFailed } from './idle.js';
 
 // ============================================================================
@@ -153,6 +154,11 @@ const READ_TOOLS = new Set(['read', 'glob', 'grep', 'list']);
 const SPAWN_TOOLS = new Set(['subagent', 'task']);
 /** Card states that need nothing more from the coordinator. */
 const CLOSED_STATES = new Set(['done', 'escalated', 'blocked_escalated']);
+/**
+ * Events that end a session's turn. OpenCode 2.6.7 emits
+ * `session.execution.succeeded` and no `session.idle`.
+ */
+const TURN_END_EVENTS = new Set(['session.idle', 'session.execution.succeeded']);
 
 // ============================================================================
 // OpenCodeAdapter Implementation
@@ -195,6 +201,7 @@ export class OpenCodeAdapter implements HostAdapter {
   private controller = new AbortController();
   private cwd: string = process.cwd();
   private officeFactory: OfficeFactory | null = null;
+  private readonly runs = new Runs(this, (sessionID) => this.parentOf(sessionID));
   private toolsRegistered = false;
 
   /** Initialize with OpenCode plugin context */
@@ -299,11 +306,13 @@ export class OpenCodeAdapter implements HostAdapter {
     if (!this.ctx || this.toolsRegistered) return;
     this.toolsRegistered = true;
 
-    const defs = buildTools(office, {
-      getOffice: (dir: string) => this.officeFactory!.get(dir),
+    const hooks = {
       isChildSession: (sessionId: string) => this.isChildSession(sessionId),
       sessionExists: (sessionId: string) => this.sessionExists(sessionId),
-    });
+    };
+    const defs = buildTools(office, hooks);
+    /** The same tool bound to the office of the caller's run. */
+    const boundTo = (run: Office, name: string) => buildTools(run, { ...hooks, getOffice: () => run })[name]!;
     const callHost: CallHost = {
       isChild: (sessionId) => this.isChildSession(sessionId),
       exists: (sessionId) => this.sessionExists(sessionId),
@@ -325,9 +334,10 @@ export class OpenCodeAdapter implements HostAdapter {
         input: toJsonSchema(callArgs),
         execute: async (input: unknown, toolCtx: { sessionID: string }) => {
           const dir = await this.resolveSessionDir(toolCtx.sessionID);
-          await this.freeSeatsBefore('oficina_call', dir);
+          const run = await this.officeFor(dir, toolCtx.sessionID);
+          await this.freeSeatsBefore('oficina_call', dir, toolCtx.sessionID);
           const content = await callToDesk(
-            this.officeFactory!.get(dir),
+            run,
             callHost,
             toolCtx.sessionID,
             callArgs.parse(input ?? {}),
@@ -343,8 +353,9 @@ export class OpenCodeAdapter implements HostAdapter {
           execute: async (input: unknown, toolCtx: { sessionID: string; agent: string; messageID: string }) => {
             const parsed = def.args ? def.args.parse(input ?? {}) : (input ?? {});
             const sessionDir = await this.resolveSessionDir(toolCtx.sessionID);
-            await this.freeSeatsBefore(name, sessionDir);
-            const result = await def.execute(parsed as Record<string, unknown>, {
+            const run = await this.officeFor(sessionDir, toolCtx.sessionID, name === 'oficina_plan');
+            await this.freeSeatsBefore(name, sessionDir, toolCtx.sessionID);
+            const result = await boundTo(run, name).execute(parsed as Record<string, unknown>, {
               directory: sessionDir,
               sessionID: toolCtx.sessionID,
               agent: toolCtx.agent,
@@ -361,9 +372,9 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   /** Where there is no run yet there is no seat to free. */
-  private async freeSeatsBefore(tool: string, dir: string): Promise<void> {
+  private async freeSeatsBefore(tool: string, dir: string, sessionID: string): Promise<void> {
     if (!SEAT_TOOLS.has(tool)) return;
-    const off = this.runOffice(dir);
+    const off = await this.runOffice(dir, sessionID);
     if (off) await freeFinishedSeats(off);
   }
 
@@ -603,6 +614,15 @@ export class OpenCodeAdapter implements HostAdapter {
     }
   }
 
+  private async parentOf(sessionID: string): Promise<string | undefined> {
+    try {
+      const session = (await this.ctx?.session.get({ sessionID })) as { parentID?: string } | undefined;
+      return session?.parentID;
+    } catch {
+      return undefined;
+    }
+  }
+
   async sessionExists(sessionID: string): Promise<boolean> {
     try {
       return !!(await this.ctx?.session.get({ sessionID }));
@@ -611,9 +631,16 @@ export class OpenCodeAdapter implements HostAdapter {
     }
   }
 
-  /** The office of the run that covers `dir`, or undefined. Never creates anything (C14). */
-  private runOffice(dir: string): Office | undefined {
+  /** The office a tool of this session acts on: its own run's, else the directory's. */
+  private async officeFor(dir: string, sessionID: string, claim = false): Promise<Office> {
+    return (await this.runs.own(dir, sessionID, claim)) ?? this.officeFactory!.get(dir);
+  }
+
+  /** The office of the run that covers this session, or undefined. Never creates anything (C14). */
+  private async runOffice(dir: string, sessionID: string): Promise<Office | undefined> {
     if (!this.officeFactory) return undefined;
+    const own = await this.runs.own(dir, sessionID);
+    if (own) return own;
     const root = locateOffice(dir);
     if (root) return this.officeFactory.get(root);
     const off = this.officeFactory.get(dir);
@@ -621,8 +648,8 @@ export class OpenCodeAdapter implements HostAdapter {
   }
 
   /** The office and state for `dir`, or undefined when there is no run there. */
-  private async loadRunState(dir: string) {
-    const off = this.runOffice(dir);
+  private async loadRunState(dir: string, sessionID: string) {
+    const off = await this.runOffice(dir, sessionID);
     if (!off) return undefined;
     await off.init();
     return { off, state: await off.loadState() };
@@ -647,14 +674,18 @@ export class OpenCodeAdapter implements HostAdapter {
 
   /** Why a native tool call may not run, or undefined. */
   private async refusal(off: Office, tool: string, call: GuardCall): Promise<string | undefined> {
+    // Someone else's run: no spawn ban, no seatless-child rule and no coordinator write lock.
+    const foreign = await this.runs.isForeign(off, call.sessionId);
+    if (foreign) call.isChild = false;
     if (SPAWN_TOOLS.has(tool)) {
+      if (foreign) return undefined;
       const state = await off.loadState();
       if (!state.halt && isRunOpen(state)) {
         return '[OFICINA] con una corrida abierta no se lanzan agentes por fuera: usá oficina_dispatch (o oficina_call).';
       }
       return undefined;
     }
-    if (FILE_WRITE_TOOLS.has(tool) && (await this.isCoordinatorLocked(off, call.sessionId))) {
+    if (!foreign && FILE_WRITE_TOOLS.has(tool) && (await this.isCoordinatorLocked(off, call.sessionId))) {
       return '[OFICINA] Sos el coordinador: no edites archivos directamente mientras la corrida está activa. Usá oficina_dispatch para desplegar los subagentes y que ellos trabajen las cards en la mesa, o `oficina_stop` (action="halt") para frenar la corrida y editar vos.';
     }
     const verdict = await checkCall(off, call);
@@ -664,19 +695,38 @@ export class OpenCodeAdapter implements HostAdapter {
 /** Handle a single host event. Awaitable so tests can wait for it to finish. */
   async handleEvent(event: OpenCodeEvent): Promise<void> {
     if (!this.ctx) return;
-    if (event.type !== 'session.idle' && event.type !== 'session.execution.failed') return;
     const sessionID = String(event.data?.sessionID ?? '');
     if (!sessionID) return;
+    if (event.type === 'session.execution.started') this.running.add(sessionID);
+    else if (event.type.startsWith('session.execution.')) this.running.delete(sessionID);
+    if (!TURN_END_EVENTS.has(event.type) && event.type !== 'session.execution.failed') return;
+    if (TURN_END_EVENTS.has(event.type)) {
+      const previous = this.turnEnds.get(sessionID);
+      if (previous && previous !== event.type) {
+        this.turnEnds.delete(sessionID);
+        return;
+      }
+      this.turnEnds.set(sessionID, event.type);
+    }
     try {
-      const run = await this.loadRunState(await this.resolveSessionDir(sessionID));
+      const run = await this.loadRunState(await this.resolveSessionDir(sessionID), sessionID);
       if (!run) return;
       if (event.type === 'session.execution.failed') await onSessionFailed(run.off, sessionID);
       else if (run.state.sessions[sessionID]) await this.push(sessionID, await onSeatIdle(run.off, sessionID));
-      else await this.push(sessionID, await this.continuation(run.off, run.state, sessionID));
+      // A seated agent that ends wakes its parent by itself: pushing the
+      // coordinator meanwhile only makes it poll and call agents twice.
+      else if (!Object.keys(run.state.sessions).some((id) => this.running.has(id))) {
+        await this.push(sessionID, await this.continuation(run.off, run.state, sessionID));
+      }
     } catch (err) {
       log.error('fallo en la auto-continuacion', { error: String(err) });
     }
   }
+
+  /** The turn-end event last handled per session, to count one turn once. */
+  private readonly turnEnds = new Map<string, string>();
+  /** Sessions with an execution in progress, as far as this plugin instance saw. */
+  private readonly running = new Set<string>();
 
   /** Start auto-continuation event listener */
   private startAutoContinuation(): void {
@@ -738,7 +788,7 @@ export class OpenCodeAdapter implements HostAdapter {
   private async deliverMail(tool: string, sessionID: string): Promise<void> {
     if (tool.startsWith('oficina_')) return;
     try {
-      const off = this.runOffice(await this.resolveSessionDir(sessionID));
+      const off = await this.runOffice(await this.resolveSessionDir(sessionID), sessionID);
       if (off) await this.push(sessionID, await announceMail(off, sessionID));
     } catch (err) {
       log.debug('no se pudo avisar el correo', { error: String(err) });
@@ -763,7 +813,7 @@ export class OpenCodeAdapter implements HostAdapter {
 
       const sessionId = String(ev.sessionID);
       const dir = await this.resolveSessionDir(sessionId);
-      const off = this.runOffice(dir);
+      const off = await this.runOffice(dir, sessionId);
       if (!off) return;
 
       const input = (ev.input ?? {}) as Record<string, unknown>;
@@ -795,11 +845,11 @@ export class OpenCodeAdapter implements HostAdapter {
       const sessionId = String(evPerm.sessionID);
       try {
         const dir = await this.resolveSessionDir(sessionId);
-        const off = this.runOffice(dir);
+        const off = await this.runOffice(dir, sessionId);
         if (!off) return;
         const verdict = await checkCall(off, {
           sessionId,
-          isChild: await this.isChildSession(sessionId),
+          isChild: !(await this.runs.isForeign(off, sessionId)) && (await this.isChildSession(sessionId)),
           callId: `permission-${sessionId}`,
           cwd: dir,
           paths: (evPerm.resources ?? []).map(String),
@@ -821,7 +871,7 @@ export class OpenCodeAdapter implements HostAdapter {
       const call = this.pendingCalls.get(String(ev.id));
       if (!call) return;
       this.pendingCalls.delete(call.callId);
-      const off = this.runOffice(await this.resolveSessionDir(call.sessionId));
+      const off = await this.runOffice(await this.resolveSessionDir(call.sessionId), call.sessionId);
       if (!off) return;
       const leaked = await afterCall(off, call);
       if (leaked.length === 0) return;
@@ -852,10 +902,10 @@ export class OpenCodeAdapter implements HostAdapter {
         const { buildSystemPrompt } = await import('ai-office-core/systemPrompt');
         const ev = event as { sessionID?: string; system?: Array<{ type: string; text: string }> };
         const sid = ev.sessionID;
-        const run = await this.loadRunState(
-          typeof sid === 'string' && sid.length > 0 ? await this.resolveSessionDir(sid) : this.cwd,
-        );
-        if (!run) return;
+        const session = typeof sid === 'string' ? sid : '';
+        const run = await this.loadRunState(session ? await this.resolveSessionDir(session) : this.cwd, session);
+        // Another session's run is none of this one's business.
+        if (!run || (session && (await this.runs.isForeign(run.off, session)))) return;
         ev.system?.push({ type: 'text', text: await buildSystemPrompt(run.off, run.state) });
       } catch (err) {
         log.debug('no se pudo inyectar el estado', { error: String(err) });
@@ -867,10 +917,10 @@ export class OpenCodeAdapter implements HostAdapter {
         const { buildSystemPrompt } = await import('ai-office-core/systemPrompt');
         const ev = event as { sessionID?: string; system?: Array<{ type: string; text: string }> };
         const sid = ev.sessionID;
-        const run = await this.loadRunState(
-          typeof sid === 'string' && sid.length > 0 ? await this.resolveSessionDir(sid) : this.cwd,
-        );
-        if (!run) return;
+        const session = typeof sid === 'string' ? sid : '';
+        const run = await this.loadRunState(session ? await this.resolveSessionDir(session) : this.cwd, session);
+        // Another session's run is none of this one's business.
+        if (!run || (session && (await this.runs.isForeign(run.off, session)))) return;
         ev.system?.push({ type: 'text', text: await buildSystemPrompt(run.off, run.state) });
       } catch (err) {
         log.debug('no se pudo inyectar el estado al compactar', { error: String(err) });

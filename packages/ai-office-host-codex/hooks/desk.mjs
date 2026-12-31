@@ -50,16 +50,36 @@ var init_log = __esm({
 });
 
 // ../ai-office-core/dist/fsx.js
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createHash, randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import fs2 from "node:fs/promises";
 import path2 from "node:path";
 function isEngineWrite(filePath, signature) {
-  return engineWrites.get(path2.resolve(filePath)) === signature;
+  if (signature && engineWrites.get(path2.resolve(filePath)) === signature)
+    return true;
+  try {
+    return readFileSync(sidecar(filePath), "utf8") === (signature ?? REMOVED);
+  } catch {
+    return false;
+  }
+}
+async function isSettledEngineWrite(filePath, signature) {
+  if (isEngineWrite(filePath, signature))
+    return true;
+  if (!signature)
+    return false;
+  await new Promise((r) => setTimeout(r, 50));
+  const now = await fs2.lstat(filePath).catch(() => void 0);
+  return Boolean(now) && isEngineWrite(filePath, `${now.mtimeMs}:${now.size}`);
+}
+async function markRemoved(filePath) {
+  engineWrites.delete(path2.resolve(filePath));
+  if (isWatched(filePath))
+    await fs2.writeFile(sidecar(filePath), REMOVED, "utf8");
 }
 async function writeAtomic(filePath, contents) {
   await fs2.mkdir(path2.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const tmp = `${filePath}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`;
   try {
     await fs2.writeFile(tmp, contents, "utf8");
     const delays = [20, 40, 80, 160, 320];
@@ -82,8 +102,13 @@ async function writeAtomic(filePath, contents) {
     if (lastErr)
       throw lastErr;
     const written = await fs2.lstat(filePath).catch(() => void 0);
-    if (written)
-      engineWrites.set(path2.resolve(filePath), `${written.mtimeMs}:${written.size}`);
+    if (written) {
+      const signature = `${written.mtimeMs}:${written.size}`;
+      engineWrites.set(path2.resolve(filePath), signature);
+      if (isWatched(filePath)) {
+        await fs2.writeFile(sidecar(filePath), signature, "utf8").catch((e) => log2.warn("sig write failed", { error: String(e) }));
+      }
+    }
   } catch (err) {
     await fs2.rm(tmp, { force: true }).catch((e) => log2.warn("rm tmp failed", { error: String(e) }));
     throw err;
@@ -148,7 +173,7 @@ async function listDirs(dirPath) {
   }
 }
 function shortId(prefix) {
-  return `${prefix}-${randomBytes(4).toString("hex")}`;
+  return `${prefix}-${randomBytes2(4).toString("hex")}`;
 }
 function stableHash(input2) {
   return createHash("sha256").update(input2).digest("hex").slice(0, 16);
@@ -156,13 +181,16 @@ function stableHash(input2) {
 function nowIso(clock = Date.now) {
   return new Date(clock()).toISOString();
 }
-var log2, engineWrites;
+var log2, engineWrites, sidecar, isWatched, REMOVED;
 var init_fsx = __esm({
   "../ai-office-core/dist/fsx.js"() {
     "use strict";
     init_log();
     log2 = logger("oficina:fsx");
     engineWrites = /* @__PURE__ */ new Map();
+    sidecar = (filePath) => path2.join(path2.dirname(filePath), `.${path2.basename(filePath)}.sig`);
+    isWatched = (filePath) => /[/\\]\.oficina[/\\](?:.*[/\\])?(?:(?:state|roster|config)\.json|evidence[/\\][^/\\]+\.json)$/.test(path2.resolve(filePath));
+    REMOVED = "removed";
   }
 });
 
@@ -967,9 +995,9 @@ var init_evidence = __esm({
 });
 
 // src/hooks/desk.ts
-import { readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
-import { createHash as createHash4 } from "node:crypto";
-import path18 from "node:path";
+import { readFileSync as readFileSync4, realpathSync as realpathSync2 } from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import path19 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ../ai-office-core/dist/host/HostAdapter.js
@@ -1029,9 +1057,9 @@ var DEFAULT_MAX_PARALLEL_AGENTS = 2;
 var StateCorruptionError = class extends Error {
   path;
   originalError;
-  constructor(message, path19, originalError) {
+  constructor(message, path20, originalError) {
     super(message);
-    this.path = path19;
+    this.path = path20;
     this.originalError = originalError;
     this.name = "StateCorruptionError";
   }
@@ -1039,7 +1067,7 @@ var StateCorruptionError = class extends Error {
 
 // ../ai-office-core/dist/office.js
 import fs10 from "node:fs/promises";
-import path16 from "node:path";
+import path17 from "node:path";
 
 // ../ai-office-core/dist/bus.js
 import fs3 from "node:fs/promises";
@@ -1047,125 +1075,121 @@ import path3 from "node:path";
 
 // ../ai-office-core/dist/atomic.js
 init_log();
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 var log = logger("oficina:atomic");
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+var UNOWNED_GRACE_MS = 2e3;
+var isOwnerFile = (name) => name === "meta.json" || name.startsWith("owner-");
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+async function ownerPid(lockPath, name) {
+  if (name.startsWith("owner-"))
+    return Number(name.split("-")[1]);
+  const raw = await fs.readFile(name ? path.join(lockPath, name) : lockPath, "utf8").catch(() => "");
+  return Number(/"pid":(\d+)/.exec(raw)?.[1] ?? Number.NaN);
+}
+async function breakIfAbandoned(lockPath, staleMs) {
+  const stat = await fs.stat(lockPath);
+  const abandoned = async (file3, pid, mtimeMs2) => Number.isInteger(pid) && !isAlive(pid) || Date.now() - mtimeMs2 > (file3 ? staleMs : Math.min(staleMs, UNOWNED_GRACE_MS));
+  if (!stat.isDirectory()) {
+    if (!await abandoned(lockPath, await ownerPid(lockPath, ""), stat.mtimeMs))
+      return false;
+    await fs.unlink(lockPath);
+    return true;
+  }
+  const owner = (await fs.readdir(lockPath)).find(isOwnerFile);
+  if (!owner) {
+    if (!await abandoned("", Number.NaN, stat.mtimeMs))
+      return false;
+    await fs.rmdir(lockPath);
+    return true;
+  }
+  const file2 = path.join(lockPath, owner);
+  const { mtimeMs } = await fs.stat(file2);
+  if (!await abandoned(file2, await ownerPid(lockPath, owner), mtimeMs))
+    return false;
+  await fs.unlink(file2);
+  await removeLockDir(lockPath);
+  return true;
+}
+async function removeLockDir(lockPath) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rmdir(lockPath);
+      return;
+    } catch (err) {
+      const code = err.code;
+      if (code === "ENOENT")
+        return;
+      if (attempt >= 5 || code === "ENOTEMPTY") {
+        log.warn("rmdir failed", { error: String(err) });
+        return;
+      }
+      await sleep(20 * (attempt + 1));
+    }
+  }
+}
+async function tryLock(lockPath) {
+  await fs.mkdir(lockPath);
+  const name = `owner-${process.pid}-${randomBytes(6).toString("hex")}`;
+  const file2 = path.join(lockPath, name);
+  await fs.writeFile(file2, "", { flag: "wx" });
+  const owners = (await fs.readdir(lockPath)).filter(isOwnerFile);
+  if (owners.length === 1 && owners[0] === name)
+    return file2;
+  await fs.rm(file2, { force: true });
+  return void 0;
+}
 async function withLock(lockPath, fn, options = {}) {
   const timeoutMs = options.timeoutMs ?? 3e4;
   const staleMs = options.staleMs ?? 3e4;
   const deadline = Date.now() + timeoutMs;
   await fs.mkdir(path.dirname(lockPath), { recursive: true });
-  let acquired = false;
-  while (Date.now() < deadline) {
+  let owner;
+  while (!owner && Date.now() < deadline) {
     try {
-      await fs.mkdir(lockPath);
-      acquired = true;
-      const metaPath = path.join(lockPath, "meta.json");
-      await fs.writeFile(metaPath, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), "utf8").catch((err) => log.warn("write lock meta failed", { error: String(err) }));
-      break;
+      owner = await tryLock(lockPath);
+      if (owner)
+        break;
     } catch (err) {
       const code = err.code;
-      if (code === "EEXIST") {
-      } else if (code === "EPERM") {
-      } else {
+      if (code !== "EEXIST" && code !== "EPERM" && code !== "EACCES" && code !== "ENOENT")
         throw err;
-      }
-      try {
-        const stat = await fs.stat(lockPath);
-        if (Date.now() - stat.mtimeMs > staleMs) {
-          let isProcessAlive = false;
-          try {
-            const metaContent = await fs.readFile(path.join(lockPath, "meta.json"), "utf8");
-            const meta3 = JSON.parse(metaContent);
-            if (typeof meta3.pid === "number") {
-              try {
-                process.kill(meta3.pid, 0);
-                isProcessAlive = true;
-              } catch (killErr) {
-                if (killErr.code === "EPERM") {
-                  isProcessAlive = true;
-                } else {
-                  isProcessAlive = false;
-                }
-              }
-            }
-          } catch {
-            isProcessAlive = false;
-          }
-          if (!isProcessAlive) {
-            const staleName = `${lockPath}.stale.${process.pid}.${Date.now()}`;
-            try {
-              await fs.rename(lockPath, staleName);
-              await fs.rm(staleName, { recursive: true, force: true }).catch((err2) => log.warn("cleanup stale lock failed", { error: String(err2) }));
-            } catch (renameErr) {
-              log.debug("stale lock already handled by another process", { lockPath, error: String(renameErr) });
-              continue;
-            }
-            continue;
-          }
-        }
-      } catch {
+      if (await breakIfAbandoned(lockPath, staleMs).catch(() => false))
         continue;
-      }
-      await sleep(15 + Math.floor(Math.random() * 35));
     }
+    await sleep(15 + Math.floor(Math.random() * 35));
   }
-  if (!acquired) {
-    throw new Error(`[oficina] no se pudo tomar el lock ${lockPath} en ${timeoutMs}ms`);
+  if (!owner) {
+    throw new Error(`[oficina] no se pudo tomar el lock ${lockPath} en ${timeoutMs}ms: otro proceso lo est\xE1 usando. Reintent\xE1 la operaci\xF3n.`);
   }
+  const heartbeat = setInterval(() => {
+    const now = /* @__PURE__ */ new Date();
+    void fs.utimes(owner, now, now).catch(() => void 0);
+  }, Math.max(20, Math.floor(staleMs / 4)));
   try {
     return await fn();
   } finally {
-    const metaPath = path.join(lockPath, "meta.json");
-    await fs.rm(metaPath, { force: true }).catch((err) => log.warn("cleanup meta failed", { error: String(err) }));
-    await fs.rmdir(lockPath).catch(async (err) => {
-      log.warn("rmdir failed", { error: String(err) });
-      await fs.rm(lockPath, { recursive: true, force: true }).catch((e) => log.warn("rm lock failed", { error: String(e) }));
+    clearInterval(heartbeat);
+    const mine = await fs.unlink(owner).then(() => true, (err) => {
+      log.warn("release lock failed", { error: String(err) });
+      return false;
     });
+    if (mine)
+      await removeLockDir(lockPath);
   }
 }
-async function withWxLock(lockFile, fn, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 3e4;
-  const staleMs = options.staleMs ?? 3e4;
-  const deadline = Date.now() + timeoutMs;
-  await fs.mkdir(path.dirname(lockFile), { recursive: true });
-  let handle2;
-  while (Date.now() < deadline && !handle2) {
-    try {
-      handle2 = await fs.open(lockFile, "wx");
-      await handle2.writeFile(JSON.stringify({ pid: process.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() }), "utf8");
-      break;
-    } catch (err) {
-      const code = err.code;
-      if (code === "EEXIST" || code === "EPERM" || code === "EACCES") {
-        try {
-          const stat = await fs.stat(lockFile);
-          if (Date.now() - stat.mtimeMs > staleMs) {
-            await fs.rm(lockFile, { force: true }).catch((err2) => log.warn("rm stale wx-lock failed", { error: String(err2) }));
-            continue;
-          }
-        } catch {
-          continue;
-        }
-        await sleep(15 + Math.floor(Math.random() * 35));
-        continue;
-      }
-      throw err;
-    }
-  }
-  if (!handle2) {
-    throw new Error(`[oficina] no se pudo tomar el wx-lock ${lockFile} en ${timeoutMs}ms`);
-  }
-  try {
-    return await fn();
-  } finally {
-    await handle2.close().catch((err) => log.warn("close wx handle failed", { error: String(err) }));
-    await fs.rm(lockFile, { force: true }).catch((err) => log.warn("rm wx-lock failed", { error: String(err) }));
-  }
-}
+var withWxLock = withLock;
 
 // ../ai-office-core/dist/ids.js
 var SEPARATORS = /[/\\]/;
@@ -2854,7 +2878,7 @@ var CandidateRegistry = class {
 };
 
 // ../ai-office-core/dist/skills.js
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync as readFileSync2 } from "node:fs";
 import os from "node:os";
 import path6 from "node:path";
 var MIN_SKILLS = 5;
@@ -2868,7 +2892,7 @@ function defaultSkillRoots(home = os.homedir(), projectDir) {
   }));
   try {
     const file2 = path6.join(home, ".claude", "plugins", "installed_plugins.json");
-    const data = JSON.parse(readFileSync(file2, "utf8"));
+    const data = JSON.parse(readFileSync2(file2, "utf8"));
     for (const [key, installs] of Object.entries(data.plugins ?? {})) {
       for (const { installPath } of installs) {
         if (installPath)
@@ -2891,7 +2915,7 @@ function discoverSkills(roots = defaultSkillRoots()) {
     for (const entry of entries) {
       let content;
       try {
-        content = readFileSync(path6.join(dir, entry, "SKILL.md"), "utf8");
+        content = readFileSync2(path6.join(dir, entry, "SKILL.md"), "utf8");
       } catch {
         continue;
       }
@@ -3231,7 +3255,7 @@ function renderBus(ficha, coordinatorId) {
 }
 function renderQuality(card) {
   return [
-    "**Entregables obligatorios** (ambos van a disco, en `.oficina/artifacts/" + card.id + "/`):",
+    "**Entregables obligatorios** (ambos van a disco, en `" + (card.artifacts || `.oficina/artifacts/${card.id}`).replace(/\\/g, "/") + "/`):",
     "",
     "**1. `handoff.md` \u2014 qu\xE9 hiciste**",
     "- Qu\xE9 implementaste, en concreto",
@@ -3676,7 +3700,7 @@ async function resolveProjectRoot(cwd) {
   }
   return abs;
 }
-async function resolvePaths(cwd) {
+async function resolvePaths(cwd, runKey) {
   const projectRoot = await resolveProjectRoot(cwd);
   const localOffice = path11.join(projectRoot, ".oficina");
   let officeDir = localOffice;
@@ -3694,6 +3718,10 @@ async function resolvePaths(cwd) {
     officeDir = path11.join(process.env.HOME ?? process.env.USERPROFILE ?? ".", ".oficina", slug);
     await fs6.mkdir(officeDir, { recursive: true });
     fallback = true;
+  }
+  if (runKey) {
+    officeDir = path11.join(officeDir, "runs", safeId(runKey) || "run");
+    await fs6.mkdir(officeDir, { recursive: true });
   }
   return {
     projectRoot,
@@ -3819,7 +3847,7 @@ var ActiveWorkersError = class extends Error {
 };
 
 // ../ai-office-core/dist/desk/tickets.js
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 var LAUNCH_TTL_MS = 10 * 6e4;
 var TICKET_PATTERN = /AI-OFFICE ticket (tk-[0-9a-f]{12})/;
 var launchKey = (ticketId) => `launch:${ticketId}`;
@@ -3839,7 +3867,7 @@ function issueTicket(office, input2) {
     const previous = Object.values(state.tickets ?? {}).find((t) => t.runId === state.runId && t.agentId === input2.agentId && t.cardId === input2.cardId && t.kind === input2.kind);
     const ticket = {
       ...input2,
-      id: previous?.id ?? `tk-${randomBytes2(6).toString("hex")}`,
+      id: previous?.id ?? `tk-${randomBytes3(6).toString("hex")}`,
       runId: state.runId,
       issuedAt: new Date(office.now()).toISOString(),
       ...previous?.claimedAt ? { claimedAt: previous.claimedAt } : {}
@@ -3884,7 +3912,7 @@ import { execFile as execFile2 } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { statSync } from "node:fs";
 import os3 from "node:os";
-import path15 from "node:path";
+import path16 from "node:path";
 import { promisify } from "node:util";
 
 // ../ai-office-core/dist/sandbox.js
@@ -4624,6 +4652,48 @@ function diffSnapshots(before, after, scope) {
   return { changes: changes.sort((a, b) => a.path.localeCompare(b.path)), incomplete, errors: allErrors };
 }
 
+// ../ai-office-core/dist/desk/runs.js
+import { createHash as createHash3 } from "node:crypto";
+import path15 from "node:path";
+init_fsx();
+var runKeyFor = (sessionId) => `s-${createHash3("sha256").update(sessionId).digest("hex").slice(0, 16)}`;
+function isForeignRun(state, sessionId) {
+  const owner = state.coordinator?.sessionId;
+  return !!owner && owner !== sessionId && (state.order.length === 0 || isRunOpen(state));
+}
+async function officeBase(projectDir) {
+  const root = await resolveProjectRoot(projectDir).catch(() => void 0);
+  if (!root)
+    return void 0;
+  const local = path15.join(root, ".oficina");
+  if (hasState(local))
+    return local;
+  const alternate = await resolveAlternateOficinaDir(root);
+  return hasState(alternate) ? alternate : local;
+}
+async function findRunKey(projectDir, sessionId) {
+  const base = await officeBase(projectDir);
+  if (!base)
+    return void 0;
+  const key = runKeyFor(sessionId);
+  if (!hasState(path15.join(base, "runs", key)))
+    return void 0;
+  const main = await readJson(path15.join(base, "state.json"));
+  return main.ok && main.value.coordinator?.sessionId === sessionId ? void 0 : key;
+}
+async function runDirs(office) {
+  const own2 = office.paths.officeDir;
+  const base = office.runKey ? path15.dirname(path15.dirname(own2)) : own2;
+  const runs = path15.join(base, "runs");
+  return [base, ...(await listFiles(runs)).map((name) => path15.join(runs, name))];
+}
+async function siblingStates(office) {
+  const own2 = office.paths.officeDir;
+  const dirs = await runDirs(office);
+  const states = await Promise.all(dirs.filter((dir) => dir !== own2).map((dir) => readJson(path15.join(dir, "state.json"))));
+  return states.flatMap((s) => s.ok && s.value?.cards ? [s.value] : []);
+}
+
 // ../ai-office-core/dist/desk/guard.js
 var HOST_CONFIG = [
   ".opencode/**",
@@ -4635,7 +4705,13 @@ var HOST_CONFIG = [
   "opencode.jsonc",
   ".mcp.json"
 ];
-var ENGINE_TRUTH = [".oficina/state.json", ".oficina/roster.json", ".oficina/config.json", ".oficina/evidence/**"];
+var engineTruth = (rel) => [`${rel}/state.json`, `${rel}/roster.json`, `${rel}/config.json`, `${rel}/evidence/**`];
+var ENGINE_LOCK = /\.lock(\.stale\.[\d.]+)?(\/|$)/;
+var SIBLING_STALE_MS = 6 * 36e5;
+async function officeRels(office) {
+  const [base, ...rest] = await runDirs(office);
+  return [".oficina", ...rest.map((dir) => `.oficina/${toPosix(path16.relative(base, dir))}`)];
+}
 var ENGINE_ARTIFACTS = ["gates.md", "review.md"];
 var CLOSED = /* @__PURE__ */ new Set(["done", "escalated", "blocked_escalated"]);
 var UNRESOLVED = /^(\$|%[^%]+%|`)/;
@@ -4684,12 +4760,12 @@ async function judge(office, state, call) {
     if (UNRESOLVED.test(raw)) {
       return deny2(`no puedo saber a d\xF3nde apunta \`${raw}\`. Escrib\xED la ruta literal en el comando.`);
     }
-    const target = /^~(?=$|[/\\])/.test(raw) ? path15.join(os3.homedir(), raw.slice(1)) : raw;
-    const absolute = path15.resolve(call.cwd ?? root, target);
+    const target = /^~(?=$|[/\\])/.test(raw) ? path16.join(os3.homedir(), raw.slice(1)) : raw;
+    const absolute = path16.resolve(call.cwd ?? root, target);
     const resolved = await resolveTarget2(root, absolute);
     const names = [resolved.relative, resolved.lexicalRelative].map((r) => r.toLowerCase());
     const inOffice = names.some((r) => r === ".oficina" || r.startsWith(".oficina/"));
-    if (inOffice && !(card && isDelivery(names, card.id))) {
+    if (inOffice && !(card && isDelivery(names, office.officeRel, card.id))) {
       return deny2(`${resolved.relative} es estado de la oficina. Us\xE1 las tools oficina_*.`);
     }
     if (names.some((r) => matchesScope(r, HOST_CONFIG) || matchesScope(`${r}/`, HOST_CONFIG))) {
@@ -4698,7 +4774,7 @@ async function judge(office, state, call) {
     }
     if (card) {
       const verdict = await checkScope(root, absolute, card.scope, {
-        officeWritable: [`.oficina/artifacts/${card.id}/**`]
+        officeWritable: [`${office.officeRel}/artifacts/${card.id}/**`]
       });
       if (!verdict.allowed) {
         return deny2(`${verdict.reason} Card ${card.id}: ped\xED ayuda al due\xF1o de esa zona con oficina_bus.`);
@@ -4707,13 +4783,13 @@ async function judge(office, state, call) {
   }
   return { ok: true };
 }
-function isDelivery(names, cardId) {
-  const own2 = `.oficina/artifacts/${cardId.toLowerCase()}/`;
+function isDelivery(names, rel, cardId) {
+  const own2 = `${rel}/artifacts/${cardId}/`.toLowerCase();
   return names.every((r) => r.startsWith(own2) && !ENGINE_ARTIFACTS.includes(r.slice(own2.length)));
 }
 var armed = /* @__PURE__ */ new Map();
 var keyOf = (office, callId) => `${office.paths.projectRoot}\0${callId}`;
-var fileOf = (office, callId) => path15.join(office.paths.officeDir, "guard", `${callId.replace(/[^\w-]/g, "_")}.json`);
+var fileOf = (office, callId) => path16.join(office.paths.officeDir, "guard", `${callId.replace(/[^\w-]/g, "_")}.json`);
 function engineWrote(file2) {
   try {
     const stat = statSync(file2);
@@ -4722,19 +4798,19 @@ function engineWrote(file2) {
     return false;
   }
 }
-var WATCHED_DIRS = [".opencode", ".claude", ".codex", ".agents", ".gemini", ".oficina/evidence"];
-var WATCHED_FILES = ["opencode.json", "opencode.jsonc", ".mcp.json", ...ENGINE_TRUTH.filter((f) => !f.includes("*"))];
-async function photograph(root, scope) {
+var WATCHED_DIRS = [".opencode", ".claude", ".codex", ".agents", ".gemini"];
+var WATCHED_FILES = ["opencode.json", "opencode.jsonc", ".mcp.json"];
+async function photograph(root, rels, scope) {
   const snapshot = await snapshotTree(root, scope);
-  for (const dir of WATCHED_DIRS) {
-    if (!exists(path15.join(root, dir)))
+  for (const dir of [...WATCHED_DIRS, ...rels.map((rel) => `${rel}/evidence`)]) {
+    if (!exists(path16.join(root, dir)))
       continue;
-    const sub = await snapshotTree(path15.join(root, dir), []);
+    const sub = await snapshotTree(path16.join(root, dir), []);
     for (const [file2, signature] of sub.files)
       snapshot.files.set(`${dir}/${file2}`, signature);
   }
-  for (const file2 of WATCHED_FILES) {
-    const full = path15.join(root, file2);
+  for (const file2 of [...WATCHED_FILES, ...rels.flatMap(engineTruth).filter((f) => !f.includes("*"))]) {
+    const full = path16.join(root, file2);
     if (!exists(full))
       continue;
     const stat = statSync(full);
@@ -4751,7 +4827,7 @@ async function arm(office, state, call) {
   const card = seat?.cardId ? state.cards[seat.cardId] : void 0;
   const scope = (seat?.kind ?? "work") === "work" && card ? card.scope.mayTouch : [];
   const entry = {
-    before: await photograph(office.paths.projectRoot, scope),
+    before: await photograph(office.paths.projectRoot, await officeRels(office), scope),
     scope,
     cardId: card?.id ?? "",
     inProcess: engineWrote(office.paths.statePath)
@@ -4785,26 +4861,38 @@ async function afterCall(office, call) {
   if (!entry)
     return [];
   const root = office.paths.projectRoot;
-  const after = await photograph(root, entry.scope);
+  const rels = await officeRels(office);
+  const after = await photograph(root, rels, entry.scope);
+  const truth = rels.flatMap(engineTruth);
   const { changes, incomplete } = diffSnapshots(entry.before, after, entry.scope);
   const notice = incomplete ? ["(foto truncada: puede haber escrituras fuera de scope sin detectar)"] : [];
   const state = await office.loadState().catch(() => void 0);
   const others = Object.values(state?.cards ?? {}).filter((c) => c.id !== entry.cardId && !CLOSED.has(c.state)).flatMap((c) => c.scope.mayTouch);
+  for (const sibling of await siblingStates(office)) {
+    if (sibling.halt || sibling.status === "abandoned" || sibling.status === "delivered")
+      continue;
+    if (office.now() - Date.parse(sibling.updatedAt) > SIBLING_STALE_MS)
+      continue;
+    const busy = Object.values(sibling.cards).filter((c) => ["in_progress", "rework", "review"].includes(c.state));
+    others.push(...busy.flatMap((c) => c.scope.mayTouch));
+  }
   const suspicious = analyzeShellCommand(call.command).length > 0 || /oficina/i.test(call.command) || INTERPRETED_FILE.test(call.command);
-  const leaked = changes.filter(({ path: file2 }) => {
+  const flags = await Promise.all(changes.map(async ({ path: file2 }) => {
     const name = toPosix(file2).toLowerCase();
     if (name.startsWith(".oficina/")) {
-      if (!matchesScope(name, ENGINE_TRUTH) || name.endsWith(".tmp"))
+      if (!matchesScope(name, truth) || name.endsWith(".tmp") || ENGINE_LOCK.test(name))
         return false;
-      const signature = after.files.get(file2);
-      if (signature && isEngineWrite(path15.join(root, file2), signature))
+      if (/\/\.[^/]+\.sig$/.test(name))
+        return false;
+      if (await isSettledEngineWrite(path16.join(root, file2), after.files.get(file2)))
         return false;
       return entry.inProcess || suspicious;
     }
     if (matchesScope(name, HOST_CONFIG))
       return true;
     return !matchesScope(file2, entry.scope) && !matchesScope(file2, others);
-  });
+  }));
+  const leaked = changes.filter((_, i) => flags[i]);
   if (leaked.length === 0)
     return notice;
   await record(office, entry.cardId, leaked.map((c) => `${c.kind} ${c.path}`));
@@ -4837,7 +4925,7 @@ async function pendingViolations(root, card) {
     const space = violation.indexOf(" ");
     const kind = violation.slice(0, space);
     const file2 = violation.slice(space + 1);
-    const reverted = kind === "created" ? !exists(path15.join(root, file2)) : await matchesHead(root, file2);
+    const reverted = kind === "created" ? !exists(path16.join(root, file2)) : await matchesHead(root, file2);
     if (!reverted)
       pending.push(file2);
   }
@@ -4858,10 +4946,23 @@ function totalReservations(state, now) {
   }
   return state.reservations ?? 0;
 }
+function isStateShape(value) {
+  const isObject2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!isObject2(value))
+    return false;
+  const state = value;
+  if (state.version === 2)
+    return isObject2(state.cards);
+  return state.cards === void 0 || isObject2(state.cards);
+}
 var Office = class {
   options;
   /** Carpeta (relativa al proyecto) donde se materializan los agentes. */
   agentsDir;
+  /** Corrida propia de una sesión; sin clave, la de `.oficina/`. */
+  runKey;
+  /** Carpeta de la oficina relativa al proyecto, con `/`. */
+  officeRel;
   paths;
   limits;
   bus;
@@ -4888,20 +4989,24 @@ var Office = class {
     this.options = options;
     this.limits = options.limits ?? DEFAULT_LIMITS;
     this.host = options.host;
-    this.agentsDir = options.agentsDir ?? path16.join(".opencode", "agents");
+    this.agentsDir = options.agentsDir ?? path17.join(".opencode", "agents");
+    this.runKey = options.runKey;
+    this.officeRel = options.runKey ? `.oficina/runs/${options.runKey}` : ".oficina";
+    const root = path17.resolve(options.cwd);
+    const officeDir = path17.join(root, this.officeRel);
     this.paths = {
-      projectRoot: path16.resolve(options.cwd),
-      officeDir: path16.join(path16.resolve(options.cwd), ".oficina"),
-      busDir: path16.join(path16.resolve(options.cwd), ".oficina", "bus"),
-      inboxDir: path16.join(path16.resolve(options.cwd), ".oficina", "inbox"),
-      leasesDir: path16.join(path16.resolve(options.cwd), ".oficina", "leases"),
-      artifactsDir: path16.join(path16.resolve(options.cwd), ".oficina", "artifacts"),
-      fichasDir: path16.join(path16.resolve(options.cwd), ".oficina", "fichas"),
-      rosterPath: path16.join(path16.resolve(options.cwd), ".oficina", "roster.json"),
-      statePath: path16.join(path16.resolve(options.cwd), ".oficina", "state.json"),
-      contextPath: path16.join(path16.resolve(options.cwd), ".oficina", "context.md"),
-      boardPath: path16.join(path16.resolve(options.cwd), ".oficina", "board.md"),
-      configPath: path16.join(path16.resolve(options.cwd), ".oficina", "config.json"),
+      projectRoot: root,
+      officeDir,
+      busDir: path17.join(officeDir, "bus"),
+      inboxDir: path17.join(officeDir, "inbox"),
+      leasesDir: path17.join(officeDir, "leases"),
+      artifactsDir: path17.join(officeDir, "artifacts"),
+      fichasDir: path17.join(officeDir, "fichas"),
+      rosterPath: path17.join(officeDir, "roster.json"),
+      statePath: path17.join(officeDir, "state.json"),
+      contextPath: path17.join(officeDir, "context.md"),
+      boardPath: path17.join(officeDir, "board.md"),
+      configPath: path17.join(officeDir, "config.json"),
       fallback: false
     };
     this.bus = new Bus(this.paths, { ttlSec: this.limits.msgTtlSec, clock: options.clock });
@@ -4927,8 +5032,9 @@ var Office = class {
       const root = await resolveProjectRoot(this.options.cwd).catch(() => null);
       if (root === null)
         return false;
-      const dirs = [path16.join(root, ".oficina"), await resolveAlternateOficinaDir(root)];
-      const found = await Promise.all(dirs.map(async (d) => (await listFiles(d)).some((f) => f.startsWith("state.json"))));
+      const run = this.runKey ? path17.join("runs", this.runKey) : "";
+      const dirs = [path17.join(root, ".oficina", run), path17.join(await resolveAlternateOficinaDir(root), run)];
+      const found = await Promise.all(dirs.map(async (d) => (await listFiles(d)).some((f) => f === "state.json" || f.startsWith("state.json.corrupt-"))));
       if (!found.some(Boolean))
         return false;
       await this.init();
@@ -4937,14 +5043,14 @@ var Office = class {
   }
   /** Copias en cuarentena de un `state.json` corrupto. */
   async corruptStateFiles() {
-    const prefix = `${path16.basename(this.paths.statePath)}.corrupt-`;
-    return (await listFiles(path16.dirname(this.paths.statePath))).filter((f) => f.startsWith(prefix));
+    const prefix = `${path17.basename(this.paths.statePath)}.corrupt-`;
+    return (await listFiles(path17.dirname(this.paths.statePath))).filter((f) => f.startsWith(prefix));
   }
   /** Descarta la cuarentena: el usuario pidió explícitamente una corrida nueva. */
   async discardCorruptState() {
-    const dir = path16.dirname(this.paths.statePath);
+    const dir = path17.dirname(this.paths.statePath);
     for (const file2 of await this.corruptStateFiles()) {
-      await fs10.rename(path16.join(dir, file2), path16.join(dir, `discarded-${file2}`));
+      await fs10.rename(path17.join(dir, file2), path17.join(dir, `discarded-${file2}`));
     }
   }
   /**
@@ -5003,7 +5109,7 @@ var Office = class {
   }
   /** Resuelve paths reales y crea la estructura. */
   async init() {
-    const resolved = await resolvePaths(this.options.cwd);
+    const resolved = await resolvePaths(this.options.cwd, this.runKey);
     Object.assign(this.paths, resolved);
     this.bus = new Bus(this.paths, {
       ttlSec: this.limits.msgTtlSec,
@@ -5026,7 +5132,11 @@ var Office = class {
   // ───────────────────────────────────────────────────────────────────────────
   /** Carga o crea el estado de la corrida. Migra v1 → v2 si hace falta. */
   async loadState(objective) {
-    const result = await readJson(this.paths.statePath);
+    let result = await readJson(this.paths.statePath);
+    if (result.ok && !isStateShape(result.value)) {
+      await fs10.rename(this.paths.statePath, `${this.paths.statePath}.corrupt-${Date.now()}`).catch(() => void 0);
+      result = { ok: false, kind: "corrupt", error: new Error("no tiene la forma de un estado de oficina") };
+    }
     if (result.ok) {
       const migrated = migrateState(result.value, this.limits);
       if (migrated) {
@@ -5044,13 +5154,21 @@ var Office = class {
     }
     const corrupt = await this.corruptStateFiles();
     if (corrupt.length > 0) {
-      throw new StateCorruptionError(`Estado corrupto pendiente en ${path16.dirname(this.paths.statePath)}: ${corrupt.join(", ")}. Restaur\xE1 state.json desde ese archivo (o borralo) para continuar; "oficina init --force-new-run" crea una corrida nueva.`, this.paths.statePath, new Error("state.json en cuarentena"));
+      throw new StateCorruptionError(`Estado corrupto pendiente en ${path17.dirname(this.paths.statePath)}: ${corrupt.join(", ")}. Restaur\xE1 state.json desde ese archivo (o borralo) para continuar; "oficina init --force-new-run" crea una corrida nueva.`, this.paths.statePath, new Error("state.json en cuarentena"));
     }
-    const state = createRun(objective ?? "", shortId("run"), this.limits);
-    await this.saveState(state);
-    return state;
+    return withLock(path17.join(this.paths.officeDir, ".state-create.lock"), async () => {
+      if (exists(this.paths.statePath)) {
+        const current = await readJson(this.paths.statePath);
+        if (current.ok)
+          return migrateState(current.value, this.limits);
+      }
+      const state = createRun(objective ?? "", shortId("run"), this.limits);
+      await this.saveState(state);
+      return state;
+    });
   }
   async saveState(state) {
+    state.updatedAt = nowIso(this.options.clock);
     await writeJsonAtomic(this.paths.statePath, state);
   }
   async loadRoster(runId) {
@@ -5093,8 +5211,8 @@ var Office = class {
   }
   defaultAgencyRoot() {
     const candidates = [
-      path16.join(this.paths.projectRoot, "agency-agents"),
-      path16.join(process.env.HOME ?? process.env.USERPROFILE ?? "", "agency-agents")
+      path17.join(this.paths.projectRoot, "agency-agents"),
+      path17.join(process.env.HOME ?? process.env.USERPROFILE ?? "", "agency-agents")
     ];
     return candidates.find((c) => exists(c));
   }
@@ -5370,15 +5488,15 @@ var Office = class {
     const currentRoster = roster ?? await this.loadRoster(runId);
     const entry = await this.rosterStore.upsert(currentRoster, ficha, "deployed");
     await this.saveRoster(currentRoster);
-    const dir = path16.join(this.paths.fichasDir, ficha.id);
+    const dir = path17.join(this.paths.fichasDir, ficha.id);
     await ensureDir(dir);
     const target = card ?? PLACEHOLDER_CARD(ficha.id);
     const briefing = this.buildBriefing(ficha, target, currentRoster, state);
     for (const artifact of briefing.artifacts) {
-      await writeAtomic(path16.join(dir, artifact.filename), artifact.content);
+      await writeAtomic(path17.join(dir, artifact.filename), artifact.content);
     }
-    await writeAtomic(path16.join(dir, "briefing.md"), renderBriefing(briefing));
-    entry.fichaPath = path16.join(dir, "ficha.md");
+    await writeAtomic(path17.join(dir, "briefing.md"), renderBriefing(briefing));
+    entry.fichaPath = path17.join(dir, "ficha.md");
     await this.saveRoster(currentRoster);
     return entry;
   }
@@ -5396,6 +5514,11 @@ var Office = class {
         const active = this.countActiveWorkers(freshState);
         if (active > 0)
           throw new ActiveWorkersError(active);
+        for (const id of Object.keys(freshState.sessions))
+          this.releaseSession(freshState, id);
+        freshState.reservationLedger = void 0;
+        freshState.reservations = void 0;
+        freshState.tickets = void 0;
       }
       if (options?.objective)
         freshState.objective = options.objective;
@@ -5421,7 +5544,7 @@ var Office = class {
           dependsOn: raw.dependsOn ?? [],
           attempts: 0,
           rejections: 0,
-          artifacts: path16.join(".oficina", "artifacts", id),
+          artifacts: path17.join(this.officeRel, "artifacts", id),
           result: null,
           helpRequests: [],
           helpHops: 0
@@ -5517,22 +5640,25 @@ var Office = class {
    * El coordinador se conserva: es la misma sesión planificando.
    */
   async startCleanRun(state) {
-    const target = path16.join(this.paths.officeDir, "history", safeId(state.runId) || shortId("run"));
+    let target = path17.join(this.paths.officeDir, "history", safeId(state.runId) || shortId("run"));
+    if (exists(target))
+      target = `${target}-${shortId("retry")}`;
     const sources = [
       this.paths.artifactsDir,
-      path16.join(this.paths.officeDir, "evidence"),
+      path17.join(this.paths.officeDir, "evidence"),
       this.paths.fichasDir,
       this.paths.leasesDir,
-      ...Object.values(CHANNELS).map((channel) => path16.join(this.paths.busDir, channel)),
+      ...Object.values(CHANNELS).map((channel) => path17.join(this.paths.busDir, channel)),
       this.paths.inboxDir
     ];
     for (const source of sources) {
       for (const name of await fs10.readdir(source).catch(() => [])) {
         if (name.startsWith("."))
           continue;
-        const into = path16.join(target, path16.relative(this.paths.officeDir, source));
+        const into = path17.join(target, path17.relative(this.paths.officeDir, source));
         await ensureDir(into);
-        await fs10.rename(path16.join(source, name), path16.join(into, name));
+        await fs10.rename(path17.join(source, name), path17.join(into, name));
+        await markRemoved(path17.join(source, name));
       }
     }
     const coordinator = state.coordinator && { ...state.coordinator, resumes: 0, notified: [] };
@@ -5551,17 +5677,19 @@ var Office = class {
     const safe = safeId(cardId);
     if (!safe)
       return;
-    const target = path16.join(this.paths.officeDir, "history", shortId(safe));
+    const target = path17.join(this.paths.officeDir, "history", shortId(safe));
     const sources = [
-      [path16.join(this.paths.artifactsDir, safe), "artifacts"],
-      [path16.join(this.paths.officeDir, "evidence", `${safe}.json`), "evidence.json"],
-      [path16.join(this.paths.leasesDir, `${safe}.json`), "lease.json"]
+      [path17.join(this.paths.artifactsDir, safe), "artifacts"],
+      [path17.join(this.paths.officeDir, "evidence", `${safe}.json`), "evidence.json"],
+      [path17.join(this.paths.leasesDir, `${safe}.json`), "lease.json"]
     ];
     for (const [source, name] of sources) {
       if (!exists(source))
         continue;
       await ensureDir(target);
-      await fs10.rename(source, path16.join(target, name));
+      await fs10.rename(source, path17.join(target, name));
+      if (name !== "artifacts")
+        await markRemoved(source);
     }
   }
   /** Elige y reclama la próxima card para un agente dado. */
@@ -5795,8 +5923,8 @@ var Office = class {
     return state.cards[binding.cardId];
   }
   /** Wrapper para ejecutar mutaciones bajo el lock de corrida. */
-  async withRunLock(state, fn) {
-    const runLockPath = path16.join(this.paths.leasesDir, `.run-${state.runId}.lock`);
+  async withRunLock(_state, fn) {
+    const runLockPath = path17.join(this.paths.leasesDir, ".run.lock");
     return withLock(runLockPath, async () => {
       const freshState = await this.loadState();
       return fn(freshState);
@@ -5836,7 +5964,7 @@ var Office = class {
       "- Para rearmar: revisar `review.md`/`gates.md`, corregir la causa ra\xEDz y reasignar con `oficina_assign` tras un replan.",
       "- No reintentar con el mismo error: el fingerprint demuestra que ya se intent\xF3 `n` veces."
     ];
-    await writeAtomic(path16.join(dir, "blocked.md"), lines.join("\n"));
+    await writeAtomic(path17.join(dir, "blocked.md"), lines.join("\n"));
   }
   /** Valida que el agente exista en el roster. */
   assertAgentInRoster(roster, agentId) {
@@ -5973,13 +6101,13 @@ var Office = class {
       }
       const dir = cardDir(this.paths, cardId);
       await ensureDir(dir);
-      await writeAtomic(path16.join(dir, "handoff.md"), payload.handoff);
+      await writeAtomic(path17.join(dir, "handoff.md"), payload.handoff);
       if (payload.evidence) {
-        await writeAtomic(path16.join(dir, "evidence.md"), payload.evidence);
+        await writeAtomic(path17.join(dir, "evidence.md"), payload.evidence);
       } else {
-        const hasEvidence = await readText(path16.join(dir, "evidence.md"));
+        const hasEvidence = await readText(path17.join(dir, "evidence.md"));
         if (!hasEvidence) {
-          await writeAtomic(path16.join(dir, "evidence.md"), `# Evidencia \u2014 ${cardId}
+          await writeAtomic(path17.join(dir, "evidence.md"), `# Evidencia \u2014 ${cardId}
 
 (pendiente: el owner no adjunt\xF3 evidencia)
 `);
@@ -6045,7 +6173,7 @@ var Office = class {
       card.reviewer = reviewerId;
       const dir = cardDir(this.paths, cardId);
       await ensureDir(dir);
-      await writeAtomic(path16.join(dir, "review.md"), payload.review);
+      await writeAtomic(path17.join(dir, "review.md"), payload.review);
       const owner = card.owner;
       if (verdict === "approved") {
         recordApproval(card, payload.reason ?? "sin observaciones");
@@ -6056,7 +6184,7 @@ var Office = class {
       }
       delete card.approval;
       recordRejection(card, payload.reason ?? "sin motivo declarado");
-      const findings = path16.join(dir, `findings-${card.rejections}.md`);
+      const findings = path17.join(dir, `findings-${card.rejections}.md`);
       await writeAtomic(findings, `# ${payload.reason ?? "sin motivo declarado"}
 
 ${payload.review}
@@ -6071,7 +6199,7 @@ ${payload.review}
             rejected: true,
             reason: payload.reason ?? "sin motivo declarado",
             findings: payload.review,
-            file: path16.relative(this.paths.projectRoot, findings).replace(/\\/g, "/")
+            file: path17.relative(this.paths.projectRoot, findings).replace(/\\/g, "/")
           }
         });
       }
@@ -6170,7 +6298,7 @@ ${payload.review}
     const card = state.cards[cardId];
     if (!card)
       throw new Error(`no existe la card ${cardId}`);
-    const codeRoot = path16.resolve(this.paths.projectRoot, state.gateRoot ?? ".");
+    const codeRoot = path17.resolve(this.paths.projectRoot, state.gateRoot ?? ".");
     const tooling = {
       ...await detectTooling(codeRoot),
       hasGit: (await detectTooling(this.paths.projectRoot)).hasGit
@@ -6188,7 +6316,7 @@ ${payload.review}
     const dir = cardDir(this.paths, cardId);
     await ensureDir(dir);
     const { renderGate: renderGate2 } = await Promise.resolve().then(() => (init_gates(), gates_exports));
-    await writeAtomic(path16.join(dir, "gates.md"), renderGate2(result));
+    await writeAtomic(path17.join(dir, "gates.md"), renderGate2(result));
     try {
       await recordGateOutcome(this.paths.officeDir, cardId, technical.map((t) => ({ phase: t.phase, outcome: t.outcome, exitCode: t.exitCode ?? null, output: t.output })));
     } catch {
@@ -7318,10 +7446,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path19) {
-  if (!path19)
+function getElementAtPath(obj, path20) {
+  if (!path20)
     return obj;
-  return path19.reduce((acc, key) => acc?.[key], obj);
+  return path20.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -7661,11 +7789,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path19, issues) {
+function prefixIssues(path20, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path19);
+    iss.path.unshift(path20);
     return iss;
   });
 }
@@ -8127,16 +8255,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path19 = []) => {
+  const processError = (error63, path20 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path19, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path19, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path19, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else {
-        const fullpath = [...path19, ...issue2.path];
+        const fullpath = [...path20, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -8175,17 +8303,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path19 = []) => {
+  const processError = (error63, path20 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path19, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path19, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path19, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else {
-        const fullpath = [...path19, ...issue2.path];
+        const fullpath = [...path20, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -8224,8 +8352,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path19 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path19) {
+  const path20 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path20) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -25363,13 +25491,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path19 = ref.slice(1).split("/").filter(Boolean);
-  if (path19.length === 0) {
+  const path20 = ref.slice(1).split("/").filter(Boolean);
+  if (path20.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path19[0] === defsKey) {
-    const key = path19[1] === void 0 ? void 0 : decodeJSONPointerSegment(path19[1]);
+  if (path20[0] === defsKey) {
+    const key = path20[1] === void 0 ? void 0 : decodeJSONPointerSegment(path20[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -26312,10 +26440,10 @@ async function owed(office, state, seat) {
 }
 
 // src/office/common.ts
-import path17 from "node:path";
+import path18 from "node:path";
 import os4 from "node:os";
-import { createHash as createHash3, createHmac, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync as readFileSync2, writeFileSync } from "node:fs";
+import { createHash as createHash4, createHmac, randomBytes as randomBytes4, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync as readFileSync3, writeFileSync } from "node:fs";
 var HANDLERS = [
   "session-start",
   "pre-office",
@@ -26328,12 +26456,12 @@ var HANDLERS = [
   "stop"
 ];
 var CALLER_KEY = "__caller";
-var sha = (text) => createHash3("sha256").update(text).digest("hex");
+var sha = (text) => createHash4("sha256").update(text).digest("hex");
 function dataDir() {
-  return process.env.AI_OFFICE_CODEX_DATA || path17.join(process.env.CODEX_HOME || path17.join(os4.homedir(), ".codex"), "ai-office");
+  return process.env.AI_OFFICE_CODEX_DATA || path18.join(process.env.CODEX_HOME || path18.join(os4.homedir(), ".codex"), "ai-office");
 }
 function createOnce(file2, text) {
-  mkdirSync(path17.dirname(file2), { recursive: true });
+  mkdirSync(path18.dirname(file2), { recursive: true });
   try {
     writeFileSync(file2, text, { flag: "wx", mode: 384 });
     return true;
@@ -26343,9 +26471,9 @@ function createOnce(file2, text) {
   }
 }
 function mac3(parts) {
-  const file2 = path17.join(dataDir(), "secret");
-  createOnce(file2, randomBytes3(32).toString("hex"));
-  return createHmac("sha256", readFileSync2(file2, "utf8")).update(JSON.stringify(parts)).digest("hex");
+  const file2 = path18.join(dataDir(), "secret");
+  createOnce(file2, randomBytes4(32).toString("hex"));
+  return createHmac("sha256", readFileSync3(file2, "utf8")).update(JSON.stringify(parts)).digest("hex");
 }
 var sealed = (c, tool) => [c.session, c.agent, c.cwd, c.tool_use_id, tool];
 function seal(caller, tool) {
@@ -26353,24 +26481,24 @@ function seal(caller, tool) {
 }
 var scriptHash = (script) => {
   try {
-    return sha(readFileSync2(script));
+    return sha(readFileSync3(script));
   } catch {
     return "missing";
   }
 };
-var beatFile = (session, handler) => path17.join(dataDir(), "beats", sha(session).slice(0, 32), `${handler}.json`);
+var beatFile = (session, handler) => path18.join(dataDir(), "beats", sha(session).slice(0, 32), `${handler}.json`);
 function beat(handler, session, hash2) {
   const file2 = beatFile(session, handler);
   const text = JSON.stringify({ handler, session_id: session, scriptHash: hash2, mac: mac3([handler, session, hash2]) });
   try {
-    if (readFileSync2(file2, "utf8") === text) return;
+    if (readFileSync3(file2, "utf8") === text) return;
   } catch {
-    mkdirSync(path17.dirname(file2), { recursive: true });
+    mkdirSync(path18.dirname(file2), { recursive: true });
   }
   writeFileSync(file2, text, { mode: 384 });
 }
 var empty = () => ({ members: {}, notified: {}, probed: [], stop: { board: "", blocks: 0 } });
-var registryFile = (office) => path17.join(office.paths.officeDir, "codex", "registry.json");
+var registryFile = (office) => path18.join(office.paths.officeDir, "codex", "registry.json");
 async function readRegistry(office) {
   const result = await readJson(registryFile(office));
   return result.ok ? { ...empty(), ...result.value } : empty();
@@ -26385,15 +26513,16 @@ function updateRegistry(office, mutate) {
   });
 }
 var sessionKey = (agent) => `codex:${agent}`;
-function createOffice(projectDir) {
+function createOffice(projectDir, runKey) {
   return new Office({
     cwd: projectDir,
-    agentsDir: path17.join(".oficina", "agents"),
+    runKey,
+    agentsDir: path18.join(".oficina", "agents"),
     // The server cannot launch a subagent. It issues a ticket; the coordinator
     // launches it with `spawn_agent` and the subagent joins with the ticket.
     spawner: async ({ prompt, agentId, cardId }) => {
       if (!agentId) return false;
-      const office = createOffice(projectDir);
+      const office = createOffice(projectDir, runKey);
       await office.init();
       const ticket = await issueTicket(office, { kind: "work", agentId, cardId: cardId || null, prompt });
       return { id: ticketSessionKey(ticket.id) };
@@ -26487,8 +26616,8 @@ async function handle(handler, input2, options = {}) {
   }
   const root = locateOffice(cwd);
   if (!root) return {};
-  if (handler === "session-start") return summary(root);
-  const office = createOffice(root);
+  const office = createOffice(root, await findRunKey(root, input2.session_id));
+  if (handler === "session-start") return summary(path19.join(root, office.officeRel));
   if (!await office.openExisting()) return {};
   switch (handler) {
     case "pre-patch":
@@ -26506,8 +26635,9 @@ async function handle(handler, input2, options = {}) {
       return {};
   }
 }
-function summary(root) {
-  const state = JSON.parse(readFileSync3(path18.join(root, ".oficina", "state.json"), "utf8"));
+function summary(runDir) {
+  const file2 = path19.join(runDir, "state.json");
+  const state = JSON.parse(readFileSync4(file2, "utf8"));
   const cards = Object.entries(state.cards ?? {});
   const active = cards.filter(([, c]) => c && ["in_progress", "review", "rework"].includes(c.state)).map(([id, c]) => `- ${id}: ${c.title} (${c.state})`);
   return context(
@@ -26535,7 +26665,7 @@ function guardCall(input2, paths, command) {
     callId: String(input2.tool_use_id),
     paths,
     command,
-    cwd: typeof workdir === "string" ? path18.resolve(cwd, workdir) : cwd
+    cwd: typeof workdir === "string" ? path19.resolve(cwd, workdir) : cwd
   };
 }
 async function guard(office, input2, shell) {
@@ -26564,7 +26694,10 @@ async function guard(office, input2, shell) {
   if (shell && input2.agent_id && CODEX_RUN.test(command) && isRunOpen(await office.loadState())) {
     return deny3("a team member cannot start another Codex run. Ask the coordinator with oficina_bus.");
   }
-  const verdict = await checkCall(office, guardCall(input2, paths, shell ? command : void 0));
+  const call = guardCall(input2, paths, shell ? command : void 0);
+  const state = await office.loadState().catch(() => void 0);
+  if (state && isForeignRun(state, input2.session_id)) call.isChild = false;
+  const verdict = await checkCall(office, call);
   return verdict.ok ? {} : deny3(verdict.reason);
 }
 async function spawn(office, input2) {
@@ -26678,7 +26811,7 @@ async function coordinatorStop(office, input2) {
   if (input2.agent_id || state.coordinator?.sessionId !== input2.session_id) return {};
   const open2 = openCards(state);
   if (state.halt || open2.length === 0) return {};
-  const board = createHash4("sha1").update(open2.map((c) => `${c.id}:${c.state}:${c.attempts}`).join("|")).digest("hex");
+  const board = createHash5("sha1").update(open2.map((c) => `${c.id}:${c.state}:${c.attempts}`).join("|")).digest("hex");
   const blocks = await updateRegistry(office, (r) => {
     const count = r.stop.board === board ? r.stop.blocks : 0;
     r.stop = { board, blocks: count + 1 };
@@ -26705,7 +26838,7 @@ if (runDirectly) {
   const handler = process.argv.find((a) => a.startsWith("--handler="))?.slice("--handler=".length) ?? "";
   try {
     if (!HANDLERS.includes(handler)) throw new Error(`unknown handler "${handler}"`);
-    const input2 = JSON.parse(readFileSync3(0, "utf8"));
+    const input2 = JSON.parse(readFileSync4(0, "utf8"));
     process.stdout.write(JSON.stringify(await handle(handler, input2)));
   } catch (error62) {
     process.stderr.write(`AI-OFFICE desk hook failed: ${error62.message}`);

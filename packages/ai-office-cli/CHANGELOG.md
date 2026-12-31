@@ -1,5 +1,12 @@
 # ai-office-cli
 
+## Unreleased
+
+### Fixed
+- `install` backs up a file before replacing it, and never overwrites an earlier backup.
+- `install` keeps your marketplace plugins, MCP servers, hook groups and disabled flag, and stops on malformed JSON before writing.
+- Reinstalling the Antigravity plugin no longer deletes the `hooks`, `mcp` and `scripts` folders; only files the office wrote are removed.
+
 ## 5.6.1 - 2026-12-30
 
 ### Changed

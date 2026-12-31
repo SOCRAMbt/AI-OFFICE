@@ -41,7 +41,7 @@ import { recordGateOutcome, recordFailureFingerprint, recordClose } from "./memo
 import { shouldUseLite, normalizeModeArg } from "./triage.js"
 import { recordFailure, blockReason } from "./circuitBreaker.js"
 import { detectTooling, runTechnicalGates, runSecurityGate, consolidate, type CommandRunner } from "./gates.js"
-import { ensureDir, exists, listFiles, nowIso, readJson, readText, shortId, writeJsonAtomic, writeAtomic } from "./fsx.js"
+import { ensureDir, exists, listFiles, nowIso, markRemoved, readJson, readText, shortId, writeJsonAtomic, writeAtomic } from "./fsx.js"
 import { cardDir, resolveAlternateOficinaDir, resolvePaths, resolveProjectRoot, type ResolvedPaths } from "./paths.js"
 import type { EvidenceStore } from "./stores.js";
 import { createStores } from "./stores.js"
@@ -93,8 +93,19 @@ function totalReservations(state: OfficeState, now: number): number {
   return state.reservations ?? 0
 }
 
+/** ¿El JSON tiene lo mínimo para tratarlo como estado (v1 o v2)? */
+function isStateShape(value: unknown): boolean {
+  const isObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v)
+  if (!isObject(value)) return false
+  const state = value as { version?: unknown; cards?: unknown }
+  if (state.version === 2) return isObject(state.cards)
+  return state.cards === undefined || isObject(state.cards)
+}
+
 export interface OfficeOptions {
   cwd: string
+  /** Ver `desk/runs.ts`. */
+  runKey?: string
   limits?: Limits
   /** Raíz del repo agency-agents para el catálogo. */
   agencyRoot?: string
@@ -153,6 +164,10 @@ export interface OfficeOptions {
 export class Office {
   /** Carpeta (relativa al proyecto) donde se materializan los agentes. */
   readonly agentsDir: string
+  /** Corrida propia de una sesión; sin clave, la de `.oficina/`. */
+  readonly runKey: string | undefined
+  /** Carpeta de la oficina relativa al proyecto, con `/`. */
+  readonly officeRel: string
   readonly paths: ResolvedPaths
   readonly limits: Limits
   readonly bus: Bus
@@ -184,19 +199,23 @@ export class Office {
     this.host = options.host
     this.agentsDir = options.agentsDir ?? path.join(".opencode", "agents")
     // `resolvePaths` es async; se resuelve en `init()`.
+    this.runKey = options.runKey
+    this.officeRel = options.runKey ? `.oficina/runs/${options.runKey}` : ".oficina"
+    const root = path.resolve(options.cwd)
+    const officeDir = path.join(root, this.officeRel)
     this.paths = {
-      projectRoot: path.resolve(options.cwd),
-      officeDir: path.join(path.resolve(options.cwd), ".oficina"),
-      busDir: path.join(path.resolve(options.cwd), ".oficina", "bus"),
-      inboxDir: path.join(path.resolve(options.cwd), ".oficina", "inbox"),
-      leasesDir: path.join(path.resolve(options.cwd), ".oficina", "leases"),
-      artifactsDir: path.join(path.resolve(options.cwd), ".oficina", "artifacts"),
-      fichasDir: path.join(path.resolve(options.cwd), ".oficina", "fichas"),
-      rosterPath: path.join(path.resolve(options.cwd), ".oficina", "roster.json"),
-      statePath: path.join(path.resolve(options.cwd), ".oficina", "state.json"),
-      contextPath: path.join(path.resolve(options.cwd), ".oficina", "context.md"),
-      boardPath: path.join(path.resolve(options.cwd), ".oficina", "board.md"),
-      configPath: path.join(path.resolve(options.cwd), ".oficina", "config.json"),
+      projectRoot: root,
+      officeDir,
+      busDir: path.join(officeDir, "bus"),
+      inboxDir: path.join(officeDir, "inbox"),
+      leasesDir: path.join(officeDir, "leases"),
+      artifactsDir: path.join(officeDir, "artifacts"),
+      fichasDir: path.join(officeDir, "fichas"),
+      rosterPath: path.join(officeDir, "roster.json"),
+      statePath: path.join(officeDir, "state.json"),
+      contextPath: path.join(officeDir, "context.md"),
+      boardPath: path.join(officeDir, "board.md"),
+      configPath: path.join(officeDir, "config.json"),
       fallback: false,
     }
     this.bus = new Bus(this.paths, { ttlSec: this.limits.msgTtlSec, clock: options.clock })
@@ -224,8 +243,9 @@ export class Office {
       // Home o raíz de disco no son un proyecto: no hay oficina que abrir.
       const root = await resolveProjectRoot(this.options.cwd).catch(() => null)
       if (root === null) return false
-      const dirs = [path.join(root, ".oficina"), await resolveAlternateOficinaDir(root)]
-      const found = await Promise.all(dirs.map(async (d) => (await listFiles(d)).some((f) => f.startsWith("state.json"))))
+      const run = this.runKey ? path.join("runs", this.runKey) : ""
+      const dirs = [path.join(root, ".oficina", run), path.join(await resolveAlternateOficinaDir(root), run)]
+      const found = await Promise.all(dirs.map(async (d) => (await listFiles(d)).some((f) => f === "state.json" || f.startsWith("state.json.corrupt-"))))
       if (!found.some(Boolean)) return false
       await this.init()
     }
@@ -309,7 +329,7 @@ export class Office {
 
   /** Resuelve paths reales y crea la estructura. */
   async init(): Promise<void> {
-    const resolved = await resolvePaths(this.options.cwd)
+    const resolved = await resolvePaths(this.options.cwd, this.runKey)
     Object.assign(this.paths, resolved)
     // Re-armar bus y stores con los paths definitivos.
     ;(this as { bus: Bus }).bus = new Bus(this.paths, {
@@ -345,7 +365,12 @@ export class Office {
 
   /** Carga o crea el estado de la corrida. Migra v1 → v2 si hace falta. */
   async loadState(objective?: string): Promise<OfficeState> {
-    const result = await readJson<unknown>(this.paths.statePath)
+    let result = await readJson<unknown>(this.paths.statePath)
+    if (result.ok && !isStateShape(result.value)) {
+      // JSON válido que no es un estado: cuarentena igual que uno roto, nunca se pisa.
+      await fs.rename(this.paths.statePath, `${this.paths.statePath}.corrupt-${Date.now()}`).catch(() => undefined)
+      result = { ok: false, kind: "corrupt", error: new Error("no tiene la forma de un estado de oficina") }
+    }
     if (result.ok) {
       const migrated = migrateState(result.value, this.limits)
       if (migrated) {
@@ -380,13 +405,22 @@ export class Office {
         new Error("state.json en cuarentena")
       )
     }
-    // No existe: crear estado nuevo
-    const state = createRun(objective ?? "", shortId("run"), this.limits)
-    await this.saveState(state)
-    return state
+    // No existe: crear estado nuevo. Bajo lock propio y releyendo, para que
+    // dos procesos no creen dos corridas y uno pise lo que el otro ya escribió.
+    return withLock(path.join(this.paths.officeDir, ".state-create.lock"), async () => {
+      if (exists(this.paths.statePath)) {
+        const current = await readJson<unknown>(this.paths.statePath)
+        if (current.ok) return migrateState(current.value, this.limits)!
+      }
+      const state = createRun(objective ?? "", shortId("run"), this.limits)
+      await this.saveState(state)
+      return state
+    })
   }
 
   async saveState(state: OfficeState): Promise<void> {
+    // Las otras sesiones deciden si esta corrida sigue viva por esta fecha.
+    state.updatedAt = nowIso(this.options.clock)
     await writeJsonAtomic(this.paths.statePath, state)
   }
 
@@ -820,6 +854,12 @@ export class Office {
       } else {
         const active = this.countActiveWorkers(freshState)
         if (active > 0) throw new ActiveWorkersError(active)
+        // Nadie ocupa cupo, pero un id de card reutilizado volvería a dárselo
+        // a los asientos de las cards cerradas.
+        for (const id of Object.keys(freshState.sessions)) this.releaseSession(freshState, id)
+        freshState.reservationLedger = undefined
+        freshState.reservations = undefined
+        freshState.tickets = undefined
       }
       if (options?.objective) freshState.objective = options.objective
       if (options?.root) freshState.gateRoot = options.root
@@ -844,7 +884,7 @@ export class Office {
           dependsOn: raw.dependsOn ?? [],
           attempts: 0,
           rejections: 0,
-          artifacts: path.join(".oficina", "artifacts", id),
+          artifacts: path.join(this.officeRel, "artifacts", id),
           result: null,
           helpRequests: [],
           helpHops: 0,
@@ -969,7 +1009,9 @@ export class Office {
    * El coordinador se conserva: es la misma sesión planificando.
    */
   private async startCleanRun(state: OfficeState): Promise<void> {
-    const target = path.join(this.paths.officeDir, "history", safeId(state.runId) || shortId("run"))
+    let target = path.join(this.paths.officeDir, "history", safeId(state.runId) || shortId("run"))
+    // Un re-plan cortado a la mitad ya dejó cosas ahí: el reintento no las pisa.
+    if (exists(target)) target = `${target}-${shortId("retry")}`
     // El bus también: un pedido sin ack retendría al mismo agentId en la corrida nueva.
     const sources = [
       this.paths.artifactsDir,
@@ -986,6 +1028,7 @@ export class Office {
         const into = path.join(target, path.relative(this.paths.officeDir, source))
         await ensureDir(into)
         await fs.rename(path.join(source, name), path.join(into, name))
+        await markRemoved(path.join(source, name))
       }
     }
     const coordinator = state.coordinator && { ...state.coordinator, resumes: 0, notified: [] }
@@ -1016,6 +1059,7 @@ export class Office {
       if (!exists(source)) continue
       await ensureDir(target)
       await fs.rename(source, path.join(target, name))
+      if (name !== "artifacts") await markRemoved(source)
     }
   }
 
@@ -1292,8 +1336,9 @@ export class Office {
   }
 
   /** Wrapper para ejecutar mutaciones bajo el lock de corrida. */
-  private async withRunLock<T>(state: OfficeState, fn: (freshState: OfficeState) => Promise<T>): Promise<T> {
-    const runLockPath = path.join(this.paths.leasesDir, `.run-${state.runId}.lock`)
+  private async withRunLock<T>(_state: OfficeState, fn: (freshState: OfficeState) => Promise<T>): Promise<T> {
+    // Un nombre fijo: un re-plan cambia el `runId` con escritores esperando.
+    const runLockPath = path.join(this.paths.leasesDir, ".run.lock")
     return withLock(runLockPath, async () => {
       const freshState = await this.loadState()
       return fn(freshState)

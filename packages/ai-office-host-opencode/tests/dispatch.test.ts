@@ -170,12 +170,14 @@ describe('coordinator write block', () => {
     await expect(write(later.hooks, 'ses_other')).resolves.toBeUndefined()
   })
 
-  it('blocks an unbound session while a bound worker is alive', async () => {
+  // Was "blocks": plan invariants 1 and 2 (any number of sessions per project, and a
+  // run never binds a session that is not part of it), so an abandoned run locks nobody out.
+  it('leaves an unrelated session alone while a bound worker is alive', async () => {
     const fake = await planOnly()
     await dispatch(fake.tools)
     const later = fakeContext()
     await start(later)
-    await expect(write(later.hooks, 'ses_other')).rejects.toThrow('oficina_stop')
+    await expect(write(later.hooks, 'ses_other')).resolves.toBeUndefined()
   })
 
   it('does not block when the bound worker session no longer exists', async () => {

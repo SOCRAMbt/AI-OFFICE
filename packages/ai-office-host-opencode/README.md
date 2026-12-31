@@ -4,7 +4,7 @@ OpenCode plugin adapter for [AI-OFFICE](https://github.com/SOCRAMbt/AI-OFFICE#re
 
 ## Status
 
-The current source loads in OpenCode 2.6.7 and spawns subagents there. A full card closed with a real model has not been observed; that flow is covered by a test with a fake host context.
+On OpenCode 2.6.7, with a real model, one card has gone from plan to `done` with worker, independent review and test gate, and a second session got its own run while the first was open. Not observed there: two sessions finishing cards at the same time.
 
 ## Install
 
@@ -38,7 +38,7 @@ Hooks:
 | `permission.hook("evaluate")` | Deny out-of-scope operations |
 | `session.hook("context")` | Adds run state to each model call |
 | `session.hook("compaction")` | Keeps run state through compaction |
-| `event.subscribe` (`session.idle`) | Resumes the coordinator while cards are open, up to a limit |
+| `event.subscribe` (`session.execution.succeeded`, `session.idle`) | On turn end: sends a worker back to what it owes, frees finished seats, resumes the coordinator while cards are open and no seated agent is running, up to a limit |
 
 ## Working a card
 

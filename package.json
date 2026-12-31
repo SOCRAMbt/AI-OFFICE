@@ -45,7 +45,7 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
-    "test": "node --test scripts/verify-consumer.test.mjs && turbo run test",
+    "test": "node --test scripts/verify-consumer.test.mjs && turbo run test --concurrency=2",
     "test:watch": "turbo run test:watch",
     "coverage": "turbo run coverage",
     "lint": "eslint . --ext .ts,.tsx",

@@ -98,7 +98,7 @@ export async function resolveProjectRoot(cwd: string): Promise<string> {
  * Intenta `<projectRoot>/.oficina`. Si no se puede crear (proyecto de solo
  * lectura, sandbox), cae a `~/.oficina/<slug>`.
  */
-export async function resolvePaths(cwd: string): Promise<ResolvedPaths> {
+export async function resolvePaths(cwd: string, runKey?: string): Promise<ResolvedPaths> {
   const projectRoot = await resolveProjectRoot(cwd)
   const localOffice = path.join(projectRoot, ".oficina")
 
@@ -119,6 +119,11 @@ export async function resolvePaths(cwd: string): Promise<ResolvedPaths> {
     officeDir = path.join(process.env.HOME ?? process.env.USERPROFILE ?? ".", ".oficina", slug)
     await fs.mkdir(officeDir, { recursive: true })
     fallback = true
+  }
+
+  if (runKey) {
+    officeDir = path.join(officeDir, "runs", safeId(runKey) || "run")
+    await fs.mkdir(officeDir, { recursive: true })
   }
 
   return {

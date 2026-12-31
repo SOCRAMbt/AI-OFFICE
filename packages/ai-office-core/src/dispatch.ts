@@ -184,7 +184,7 @@ export function buildAgentPrompt(
       "- **Si tu scope no alcanza:** pedí ampliación por el bus. No te lo expies por tu cuenta.",
       "- **Si encontrás algo que otro está haciendo:** avisá por el bus antes de tocarlo.",
       "",
-      "Al terminar tu card: dejá `handoff.md` y `evidence.md` en `.oficina/artifacts/<cardId>/`, registrá cada criterio de aceptación con `oficina_evidence` (action=add), entregá con `oficina_submit`, y **ofrecé ayuda** para lo que sigue.",
+      "Al terminar tu card: dejá `handoff.md` y `evidence.md` en la carpeta de entregables de tu card (la indica tu briefing), registrá cada criterio de aceptación con `oficina_evidence` (action=add), entregá con `oficina_submit`, y **ofrecé ayuda** para lo que sigue.",
     ].join("\n"),
   )
 

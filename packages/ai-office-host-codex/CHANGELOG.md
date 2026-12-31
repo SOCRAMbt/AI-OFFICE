@@ -1,5 +1,12 @@
 # ai-office-host-codex
 
+## Unreleased
+
+### Fixed
+- The MCP server did not start on Codex CLI 0.180.0: `${PLUGIN_ROOT}` is not expanded in `.mcp.json`.
+- A second session in the same project is no longer refused: it plans its own run.
+- The agent installer no longer overwrites an agent file it cannot read.
+
 ## 5.6.1 - 2026-12-30
 
 ### Changed

@@ -55,10 +55,10 @@ describe('identity, roles and scope (C01, C02, C10, C11, C15)', slow, () => {
     expect((await callTool('oficina_board', sealed, { script: p.script })).text).toMatch(/replay/i)
   })
 
-  it('keeps a second root session away from the run', async () => {
+  it('keeps a second root session away from the run, and lets it plan its own', async () => {
     const coordinator = p.state().coordinator.sessionId
+    const objective = p.state().objective
     for (const [name, args] of [
-      ['oficina_plan', { objective: 'mine', cards: [card('Other', 'src')] }],
       ['oficina_dispatch', { agentId: 'build' }],
       ['oficina_gate', { cardId }],
       ['oficina_stop', { agentId: 'build' }],
@@ -66,7 +66,10 @@ describe('identity, roles and scope (C01, C02, C10, C11, C15)', slow, () => {
       const out = await p.call(name, args, undefined, 'second')
       expect(out.text, name).toContain('[OFICINA]')
     }
+    const own = await p.call('oficina_plan', { objective: 'mine', cards: [card('Other', 'src')] }, undefined, 'second')
+    expect(own.isError, own.text).toBeFalsy()
     expect(p.state().coordinator.sessionId).toBe(coordinator)
+    expect(p.state().objective).toBe(objective)
     expect(p.state().halt).toBeFalsy()
     expect(decision(await p.before('apply_patch', addFile('.oficina/state.json'), undefined, 'second'))).toBe('deny')
     expect(await p.before('apply_patch', addFile('src/free.js'), undefined, 'second')).toEqual({})
@@ -154,7 +157,9 @@ describe('identity, roles and scope (C01, C02, C10, C11, C15)', slow, () => {
 
   it('blocks the coordinator from finishing with open cards, and only the coordinator (C12)', async () => {
     expect(((await p.hook('stop', {})) as any).decision).toBe('block')
-    expect(await p.hook('stop', { session_id: 'second' })).toEqual({})
+    expect(await p.hook('stop', { session_id: 'third' })).toEqual({})
+    // The second session has its own run by now: it is held to that one only.
+    expect(((await p.hook('stop', { session_id: 'second' })) as any).reason).toContain('"mine"')
   })
 
   it('halt wins over every block', async () => {

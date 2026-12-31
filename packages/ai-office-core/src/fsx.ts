@@ -9,7 +9,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { logger } from "./log.js"
@@ -18,9 +18,44 @@ const log = logger("oficina:fsx")
 /** Firma `mtime:size` de lo último que este proceso escribió en cada archivo. */
 const engineWrites = new Map<string, string>()
 
-/** ¿El archivo sigue tal como lo dejó el motor? */
-export function isEngineWrite(filePath: string, signature: string): boolean {
-  return engineWrites.get(path.resolve(filePath)) === signature
+/**
+ * Los hooks corren en otros procesos: la firma de los archivos que el tripwire
+ * vigila también queda en disco, al lado de cada uno (con punto: no se lista).
+ */
+const sidecar = (filePath: string): string => path.join(path.dirname(filePath), `.${path.basename(filePath)}.sig`)
+
+const isWatched = (filePath: string): boolean =>
+  /[/\\]\.oficina[/\\](?:.*[/\\])?(?:(?:state|roster|config)\.json|evidence[/\\][^/\\]+\.json)$/.test(path.resolve(filePath))
+
+/** ¿El archivo sigue tal como lo dejó el motor? Sin firma: ¿lo movió el motor? */
+export function isEngineWrite(filePath: string, signature: string | undefined): boolean {
+  if (signature && engineWrites.get(path.resolve(filePath)) === signature) return true
+  try {
+    return readFileSync(sidecar(filePath), "utf8") === (signature ?? REMOVED)
+  } catch {
+    return false
+  }
+}
+
+const REMOVED = "removed"
+
+/**
+ * Como `isEngineWrite`, pero el motor puede volver a escribir entre la foto y
+ * esta consulta: si la firma no coincide, se compara contra el archivo de ahora.
+ */
+export async function isSettledEngineWrite(filePath: string, signature: string | undefined): Promise<boolean> {
+  if (isEngineWrite(filePath, signature)) return true
+  if (!signature) return false
+  // Entre el rename y la firma hay una ventana: se espera a que termine.
+  await new Promise((r) => setTimeout(r, 50))
+  const now = await fs.lstat(filePath).catch(() => undefined)
+  return Boolean(now) && isEngineWrite(filePath, `${now!.mtimeMs}:${now!.size}`)
+}
+
+/** El motor archivó este archivo: su ausencia no es obra del shell. */
+export async function markRemoved(filePath: string): Promise<void> {
+  engineWrites.delete(path.resolve(filePath))
+  if (isWatched(filePath)) await fs.writeFile(sidecar(filePath), REMOVED, "utf8")
 }
 
 /** Escribe un archivo de forma atómica: tmp único + rename con backoff ante EPERM/EBUSY/EACCES (NTFS). */
@@ -51,7 +86,13 @@ export async function writeAtomic(filePath: string, contents: string): Promise<v
     }
     if (lastErr) throw lastErr
     const written = await fs.lstat(filePath).catch(() => undefined)
-    if (written) engineWrites.set(path.resolve(filePath), `${written.mtimeMs}:${written.size}`)
+    if (written) {
+      const signature = `${written.mtimeMs}:${written.size}`
+      engineWrites.set(path.resolve(filePath), signature)
+      if (isWatched(filePath)) {
+        await fs.writeFile(sidecar(filePath), signature, "utf8").catch((e) => log.warn("sig write failed", { error: String(e) }))
+      }
+    }
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch((e) => log.warn("rm tmp failed", { error: String(e) }))
     throw err

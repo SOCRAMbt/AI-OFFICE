@@ -10,6 +10,9 @@ subagent: true
 commandExecutionPolicy: sandbox
 tools:
   - read_file
+  - view_file
+  - list_dir
+  - grep_search
   - search_web
   - send_message
   - call_mcp_tool

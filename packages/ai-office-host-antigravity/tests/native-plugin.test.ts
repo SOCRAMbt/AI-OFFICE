@@ -68,7 +68,7 @@ describe('Antigravity native plugin structure', () => {
     const mcp = JSON.parse(readFileSync(path.join(root, 'mcp_config.json'), 'utf-8'))
     const plugin = JSON.parse(readFileSync(path.join(root, 'plugin.json'), 'utf-8'))
     expect(`${plugin.name}_${Object.keys(mcp.mcpServers)[0]}`).toBe('ai-office_office')
-    expect(existsSync(path.join(root, mcp.mcpServers.office.args[0]))).toBe(true)
+    expect(existsSync(mcp.mcpServers.office.args[0].replace('${PLUGIN_ROOT}', root))).toBe(true)
   })
 
   it('does NOT use the Gemini CLI or ~/.gemini/commands', () => {

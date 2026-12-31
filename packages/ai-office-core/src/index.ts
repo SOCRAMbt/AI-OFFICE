@@ -107,6 +107,7 @@ export { owed } from './desk/stop.js';
 export { isRelatedMatch } from './catalog.js';
 export { checkCall, afterCall, pendingViolations, type GuardCall, type GuardVerdict } from './desk/guard.js';
 export { locateOffice } from './desk/locate.js';
+export { claimRunKey, findRunKey, isForeignRun, runKeyFor } from './desk/runs.js';
 export { ProjectRootError } from './projectRoot.js';
 export { discoverSkills, selectSkills, renderSkillsSection, defaultSkillRoots, installedSkills, MIN_SKILLS } from './skills.js';
 export type { CoordinatorSeat, SeatKind, SessionBinding, Ticket } from './types.js';

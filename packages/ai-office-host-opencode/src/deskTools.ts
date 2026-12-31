@@ -47,8 +47,8 @@ export interface CallHost {
 }
 
 const INSTRUCTIONS = {
-  review: (card: Card) =>
-    `Review it independently. Read the changed files and .oficina/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`,
+  review: (card: Card, officeRel: string) =>
+    `Review it independently. Read the changed files and ${officeRel}/artifacts/${card.id}/, verify every criterion, then record the verdict with oficina_review. You cannot edit files.`,
   help: () => 'Read your messages with oficina_bus receive and answer the help request with oficina_mesa respond. You cannot edit files.',
   rework: () =>
     'The card was sent back. Read the review and the gate output in its artifacts folder, fix exactly that, add evidence and submit again.',
@@ -125,7 +125,7 @@ export async function callToDesk(
         `Gate: ${card.gate}`,
         `Scope: ${card.scope.mayTouch.join(', ')}`,
         '',
-        INSTRUCTIONS[input.purpose](card),
+        INSTRUCTIONS[input.purpose](card, office.officeRel),
         ...(input.note ? ['', input.note] : []),
       ].join('\n'),
     );

@@ -16,6 +16,9 @@ vi.mock('node:child_process', () => {
   return { spawn: vi.fn().mockReturnValue(proc) }
 })
 
+// Without this the test depends on whether a real `codex` is on this machine's PATH.
+vi.mock('../src/resolveCodex.js', () => ({ resolveCodexCommand: () => ({ command: 'codex', prefixArgs: [] }) }))
+
 import { CodexAdapter } from '../src/CodexAdapter.js'
 
 describe('CodexAdapter', () => {

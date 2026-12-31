@@ -21,7 +21,12 @@ export function agentsDir(target: string, options: { home?: string; env?: NodeJS
 }
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
-const read = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
+/** Undefined only when the file does not exist: any other error must not look like "free to write". */
+const read = (file: string): Promise<string | undefined> =>
+  readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
 
 async function manifestOf(dest: string): Promise<Record<string, string>> {
   return JSON.parse((await read(path.join(dest, MANIFEST))) ?? '{}') as Record<string, string>;
@@ -35,8 +40,8 @@ export async function installAgents(pluginDir: string, dest: string): Promise<{ 
   for (const name of (await readdir(path.join(pluginDir, 'agents'))).filter((f) => f.endsWith('.toml')).sort()) {
     const file = path.join(dest, `ai-office-${name}`);
     const text = await readFile(path.join(pluginDir, 'agents', name), 'utf8');
-    const current = await read(file);
-    if (current !== undefined && current !== text && sha(current) !== owned[path.basename(file)]) {
+    const current = await read(file).catch(() => null);
+    if (current === null || (current !== undefined && current !== text && sha(current) !== owned[path.basename(file)])) {
       skipped.push(file);
       continue;
     }
@@ -54,7 +59,7 @@ export async function uninstallAgents(dest: string): Promise<{ removed: string[]
   const removed: string[] = [];
   for (const [name, hash] of Object.entries(await manifestOf(dest))) {
     const file = path.join(dest, path.basename(name));
-    const current = await read(file);
+    const current = await read(file).catch(() => undefined);
     if (current === undefined || sha(current) !== hash) continue;
     await rm(file);
     removed.push(file);

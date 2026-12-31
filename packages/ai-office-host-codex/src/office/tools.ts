@@ -6,8 +6,10 @@
 import { z } from 'zod';
 import {
   buildTools,
+  claimRunKey,
   ensureIndependentReviewer,
-  isRunOpen,
+  findRunKey,
+  isForeignRun,
   issueTicket,
   joinTicket,
   locateOffice,
@@ -30,7 +32,7 @@ import {
   type Member,
 } from './common.js';
 
-/** What a subagent without a seat, or a second root session, can see. */
+/** What a subagent without a seat, or a session without a run of its own, can see. */
 const OPEN = new Set(['oficina_board', 'oficina_status', 'oficina_doctor']);
 /** Tools that lead to a launch: refused until every hook proved it runs. */
 const NEEDS_HOOKS = new Set(['oficina_dispatch', 'oficina_call']);
@@ -146,7 +148,7 @@ async function call(office: Office, args: z.infer<typeof callArgs>): Promise<Too
       `Gate: ${card.gate}`,
       `Scope: ${card.scope.mayTouch.join(', ')}`,
       args.purpose === 'review'
-        ? `Review it independently, read .oficina/artifacts/${card.id}/ and record the verdict with oficina_review. You cannot edit files.`
+        ? `Review it independently, read ${office.officeRel}/artifacts/${card.id}/ and record the verdict with oficina_review. You cannot edit files.`
         : args.purpose === 'help'
           ? 'Read oficina_bus receive and answer with oficina_mesa respond. You cannot edit files.'
           : 'The card was sent back. Read the review in its artifacts folder, fix exactly that, add evidence and submit again.',
@@ -190,17 +192,21 @@ export async function callTool(name: string, raw: unknown, options: { script: st
   const missing = missingBeats(caller.session, scriptHash(options.script));
   if (name === 'oficina_doctor') return doctor(missing);
 
-  const office = createOffice(locateOffice(caller.cwd) ?? caller.cwd);
+  // One run per session: a second session plans its own instead of being refused.
+  const project = locateOffice(caller.cwd) ?? caller.cwd;
+  let runKey = await findRunKey(project, caller.session);
+  if (!runKey && !caller.agent && name === 'oficina_plan') runKey = await claimRunKey(project, caller.session);
+  const office = createOffice(project, runKey);
   await office.init();
   const def = hostTools(office)[name];
   if (!def) return fail(`Unknown tool: ${name}`);
 
   const state = await office.loadState();
   const coordinator = state.coordinator?.sessionId;
-  // One root session, and its subagents, work an open run (plan 03, D8). A
+  // Only its own session and that session's subagents work a run (plan 03, D8). A
   // ticket read from disk by another session's subagent is worth nothing.
-  if (!OPEN.has(name) && coordinator && coordinator !== caller.session && isRunOpen(state)) {
-    return fail('[OFICINA] another session coordinates this run. Only the board and the status are open to you.');
+  if (!OPEN.has(name) && isForeignRun(state, caller.session)) {
+    return fail('[OFICINA] this session has no run yet. Call oficina_plan to open your own; until then only the board and the status are open to you.');
   }
 
   let member: Member | undefined;
