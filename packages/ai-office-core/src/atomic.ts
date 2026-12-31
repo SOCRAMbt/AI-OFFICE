@@ -247,7 +247,7 @@ export async function withLock<T>(
 }
 
 /** Nombre histórico: es el mismo mutex. Dos mecanismos sobre una misma ruta no se excluyen bien. */
-export const withWxLock = withLock
+export const withWxLock: typeof withLock = (...args) => withLock(...args)
 
 /**
  * Asigna un numero de secuencia unico dentro de un directorio.

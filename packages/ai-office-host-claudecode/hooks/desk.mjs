@@ -1188,7 +1188,7 @@ async function withLock(lockPath, fn, options = {}) {
       await removeLockDir(lockPath);
   }
 }
-var withWxLock = withLock;
+var withWxLock = (...args) => withLock(...args);
 
 // ../ai-office-core/dist/ids.js
 var SEPARATORS = /[/\\]/;
