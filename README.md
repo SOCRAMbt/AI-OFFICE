@@ -65,6 +65,8 @@ Open a new session and type `/ai-office:run fix the failing test`.
 | Task cards, roles, message bus | ✅ | ✅ | 🧪 | 🧪 |
 | Evidence saved on disk | ✅ | ✅ | 🧪 | 🧪 |
 | Verified in a live session | ✅ | ➖ loads and spawns | ❌ | ❌ |
+| Last live run | 2026-12-30 | 2026-12-31 | — | — |
+| Plugin version in that run | 5.6.1 | `main`, unreleased | — | — |
 
 ✅ enforced by code · 🧪 built and tested, not yet run in the real host · ➖ partial · ❌ not yet
 
