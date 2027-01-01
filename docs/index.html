@@ -4,175 +4,108 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI-OFFICE — Test gates and agent limits for AI coding agents</title>
-<meta name="description" content="AI-OFFICE (ai-office-cli) adds a test gate and subagent limits to Claude Code, and task cards, gates and evidence to OpenCode. Codex and Antigravity have the same office in beta, tested only against a simulated host. MIT, open source." />
+<meta name="description" content="AI-OFFICE runs your tests before a coding agent's work counts as done, and caps how many agents work at once. Verified in Claude Code and OpenCode. MIT, open source." />
 <meta name="keywords" content="opencode, ai-office-cli, multi-agent, agent orchestration, ai agents, developer tools, opencode plugin, claude code, codex, antigravity" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="AI-OFFICE — Test gates and agent limits for AI coding agents" />
-<meta property="og:description" content="In Claude Code and OpenCode, work isn't done when the model says 'done': a gate says so. MIT · open source · npx ai-office-cli install" />
+<meta property="og:description" content="Your coding agent says it's done. AI-OFFICE runs your tests and checks. MIT, open source." />
 <meta property="og:image" content="https://socrambt.github.io/AI-OFFICE/assets/social-preview.png" />
 <meta property="og:url" content="https://socrambt.github.io/AI-OFFICE/" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="AI-OFFICE — Test gates and agent limits for AI coding agents" />
-<meta name="twitter:description" content="Test gates and evidence for coding agents (Claude Code, OpenCode). npx ai-office-cli install" />
+<meta name="twitter:description" content="Your coding agent says it's done. AI-OFFICE runs your tests and checks. MIT, open source." />
 <meta name="twitter:image" content="https://socrambt.github.io/AI-OFFICE/assets/social-preview.png" />
 <link rel="icon" type="image/svg+xml" href="assets/banner.svg" />
 <link rel="alternate" hreflang="en" href="index.html" />
-<style>
-  :root { --bg:#0d1117; --panel:#161b22; --panel2:#1c2333; --line:#30363d; --ink:#e6edf3; --dim:#8b949e; --blue:#58a6ff; --green:#3fb950; --yellow:#ffd33d; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; }
-  code, pre, .mono { font-family: "SF Mono", "Cascadia Code", Consolas, monospace; }
-  a { color: var(--blue); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .container { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
-  nav { position: sticky; top: 0; z-index: 10; background: rgba(13,17,23,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-  nav .container { display: flex; align-items: center; justify-content: space-between; height: 60px; }
-  .logo { font-family: "SF Mono", Consolas, monospace; font-weight: 800; font-size: 19px; color: var(--ink); letter-spacing: .5px; }
-  .logo span { color: var(--blue); }
-  nav ul { display: flex; gap: 22px; list-style: none; font-size: 14.5px; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 8px; font-weight: 600; font-size: 15px; border: 1px solid var(--line); transition: .18s; }
-  .btn-primary { background: var(--green); border-color: var(--green); color: #04180b; }
-  .btn-primary:hover { filter: brightness(1.12); text-decoration: none; }
-  .btn-ghost { color: var(--ink); background: var(--panel); }
-  .btn-ghost:hover { border-color: var(--blue); text-decoration: none; }
-  header { padding: 66px 0 38px; text-align: center; position: relative; overflow: hidden; }
-  header::before { content:""; position: absolute; width: 900px; height: 900px; top: -340px; left: 50%; transform: translateX(-50%); background: radial-gradient(circle, rgba(88,166,255,.14) 0%, transparent 55%); z-index: -1; }
-  .badge-pill { display: inline-block; font-family: "SF Mono", Consolas, monospace; font-size: 13px; color: var(--green); border: 1px solid rgba(63,185,80,.4); border-radius: 999px; padding: 6px 16px; background: rgba(63,185,80,.07); margin-bottom: 26px; }
-  h1 { font-size: clamp(30px, 4.6vw, 50px); line-height: 1.16; letter-spacing: -0.5px; }
-  h1 em { font-style: normal; color: var(--blue); }
-  .lede { margin: 20px auto 0; max-width: 720px; font-size: 18.5px; color: var(--dim); }
-  .lede b { color: var(--ink); }
-  .cta { margin-top: 30px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-  .cmd { margin: 26px auto 0; max-width: 620px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 10px; padding: 14px 20px; font-size: 16.5px; color: #a5d6ff; overflow-x: auto; white-space: nowrap; }
-  .cmd span { color: var(--dim); }
-  .strip { display: flex; justify-content: center; gap: 34px; flex-wrap: wrap; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 44px; font-family: "SF Mono", Consolas, monospace; font-size: 14px; color: var(--dim); }
-  .strip b { color: var(--ink); }
-  section { padding: 62px 0; }
-  h2 { font-size: 27px; letter-spacing: -0.3px; margin-bottom: 8px; }
-  .sub { color: var(--dim); font-size: 16px; margin-bottom: 34px; max-width: 720px; }
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
-  .step .n { font-family: "SF Mono", Consolas, monospace; font-size: 12px; color: var(--blue); letter-spacing: 2px; }
-  .step h3 { margin-top: 8px; font-size: 18.5px; }
-  .step p { margin-top: 8px; color: var(--dim); font-size: 15px; }
-  .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 8px; }
-  .feature { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-  .feature h4 { font-size: 15.5px; }
-  .feature p { color: var(--dim); font-size: 13.5px; margin-top: 6px; }
-  .rows { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-  .row { padding: 18px 22px; background: var(--panel); }
-  .row + .row { border-top: 1px solid var(--line); }
-  .row b { color: var(--ink); }
-  .row span { color: var(--dim); }
-  footer { border-top: 1px solid var(--line); padding: 30px 0 44px; color: var(--dim); font-size: 14px; display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
-  @media (max-width: 900px) { .steps { grid-template-columns: 1fr; } .features { grid-template-columns: repeat(2,1fr); } nav ul { display: none; } }
-</style>
+<meta name="theme-color" content="#f4efe6" />
+<link rel="preload" href="css/fonts/bricolage-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/frames/hero.webp" as="image" media="(min-width: 761px)">
+<link rel="preload" href="assets/frames/hero-m.webp" as="image" media="(max-width: 760px)">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="assets/demo/lie.css">
+<script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
-
-<nav>
-  <div class="container">
-    <div class="logo">AI-<span>OFFICE</span></div>
-    <ul>
-      <li><a href="#how-it-works">How it works</a></li>
-      <li><a href="#compatibility">Compatibility</a></li>
-      <li><a href="#why">Why AI-OFFICE?</a></li>
-      <li><a href="#roadmap">Roadmap</a></li>
-    </ul>
-    <a class="btn btn-primary" href="https://github.com/SOCRAMbt/AI-OFFICE" style="padding:8px 18px">⭐ Star</a>
-  </div>
-</nav>
-
-<header>
-  <div class="container">
-    <div class="badge-pill">● main (unreleased fixes) · npm 5.3.0 · MIT</div>
-    <h1>An <em>AI agent team</em> that finishes the work —<br/>not when the model says "done",<br/>but when <em>gates and evidence</em> say so.</h1>
-    <p class="lede">In <b>Claude Code</b>, a test gate and subagent limits. In <b>OpenCode</b>, a multi-agent engine: role matching against the <b>agency-agents</b> catalog (258 profiles in 18 divisions, cloned separately), disk-based message bus, leases, and <b>no card reaches DONE without review, a passing gate and per-criterion evidence</b>. <b>Codex</b> and <b>Antigravity</b> are beta: same office, tested only against a simulated host, not verified in a real one.</p>
-    <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/SOCRAMbt/AI-OFFICE">⭐ Star on GitHub</a>
-      <a class="btn btn-ghost" href="https://github.com/SOCRAMbt/AI-OFFICE/releases">View releases</a>
-    </div>
-    <div class="cmd"><span>$</span> npx ai-office-cli install</div>
-  </div>
+<a data-i18n="ui.skip" class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="brand" href="#hero">AI-OFFICE</a>
+<div class="actions"><button type="button" class="js-only" data-lang data-i18n="ui.langSwitch">Español</button><a data-i18n="ui.repo" href="https://github.com/SOCRAMbt/AI-OFFICE">GitHub</a></div>
 </header>
-
-<div class="container">
-  <div class="strip">
-    <span><b>258</b> catalog roles (separate checkout)</span>
-    <span><b>18</b> divisions</span>
-    <span><b>18</b> tools · <b>7</b> hooks</span>
-    <span><b>Gated</b> evidence-first</span>
-    <span><b>MIT</b> licence</span>
-  </div>
+<main id="main" tabindex="-1">
+<section id="hero" class="hero" aria-labelledby="hero-h" data-dir="fly2" data-frames="144" data-frames-m="144" data-ext="webp" data-pad="4" data-first="1" data-beats="0.11,0.309,0.553,0.875" data-hold="0.92">
+<div class="stage"><picture><source media="(max-width: 760px)" srcset="assets/frames/hero-m.webp" width="1080" height="1350"><img src="assets/frames/hero.webp" width="2400" height="1350" alt="A glass office above the clouds where robot coworkers sit at their desks" data-i18n-alt="meta.imageAlt" fetchpriority="high" decoding="async"></picture><canvas aria-hidden="true"></canvas>
+<ol class="beats"><li data-i18n="x.beat1">The whole office.</li><li data-i18n="x.beat2">It becomes task cards.</li><li data-i18n="x.beat3">A few agents, one desk each</li><li data-i18n="x.beat4">The exit code decides.</li></ol>
+<div class="hero-copy">
+<h1 id="hero-h" data-i18n="hero.title">Make your coding agent prove it finished</h1>
+<p data-i18n="hero.body" class="lead">An AI agent can tell you the job is done while your tests still fail. AI-OFFICE runs the tests itself before the work counts.</p>
+<div class="slab glass"><p data-i18n="hero.installLabel" class="label">Install in Claude Code</p><div class="cmd"><pre tabindex="0"><code>claude plugin marketplace add SOCRAMbt/AI-OFFICE
+claude plugin install ai-office@ai-office</code></pre><button type="button" class="copy js-only" data-copy><span class="idle" data-i18n="ui.copy">Copy</span><span class="ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" pathLength="1" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="ui.copied">Copied</span></span></button></div>
+<p data-i18n="hero.thenLabel" class="label">Then open a new session and type</p><div class="cmd"><pre tabindex="0"><code data-i18n="hero.then">/ai-office:run fix the failing test</code></pre><button type="button" class="copy js-only" data-copy><span class="idle" data-i18n="ui.copy">Copy</span><span class="ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" pathLength="1" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="ui.copied">Copied</span></span></button></div>
+<p data-i18n="hero.note" class="fine">Free and open source (MIT). Needs Node 22 or newer. Its rules apply once you type /ai-office:run.</p>
+<p class="follow"><a data-i18n="hero.cta" class="more" href="#card">Follow one task through the office</a></p></div>
+</div></div>
+</section>
+<div class="journey">
+<svg class="tube" aria-hidden="true" focusable="false"><path class="t-edge"/><path class="t-glass"/><path class="t-light"/><path class="t-head"/></svg>
+<section id="card" class="chapter card " aria-labelledby="card-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch2-m.webp" width="1080" height="1350"><img src="assets/frames/ch2.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture></figure><div class="grid"><div class="copy-col left"><p class="kicker"><span data-i18n="card.kicker">Your request</span><span class="stamp q nojs-only" aria-hidden="true">QUEUED</span></p>
+<h2 data-i18n="card.title" id="card-h">You say what you want. It becomes task cards.</h2>
+<p data-i18n="card.body" class="lead">Ask in plain words. The office splits the goal into cards, and each card says what to do and which files may be changed.</p>
+<figure class="goal"><figcaption data-i18n="card.exampleLabel">Example</figcaption><blockquote data-i18n="card.example">fix the failing checkout test</blockquote></figure>
+<ul class="fan"><li class="l"><b data-i18n="x.sub1">find the wrong total</b><code>src/cart/**</code></li><li class="mid"><b data-i18n="card.example">fix the failing checkout test</b><code>src/checkout/**</code></li><li class="r"><b data-i18n="x.sub3">add a regression test</b><code>tests/**</code></li></ul><p><a data-i18n="card.cta" class="more" href="#desks">See who picks it up</a></p></div></div>
+</section>
+<section id="desks" class="chapter desks " aria-labelledby="desks-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch3-m.webp" width="1080" height="1350"><img src="assets/frames/ch3.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture><div class="bus" aria-hidden="true"><svg focusable="false"><path/></svg>
+<span class="desk" data-at=".146,.69|.175,.63"><b data-i18n="x.desk1">desk 1</b><code>src/checkout/**</code></span>
+<span class="desk" data-at=".39,.62|.475,.56"><b data-i18n="x.desk2">desk 2</b><code>tests/**</code></span>
+<span class="desk wait-desk" data-at=".29,.89|.51,.78"><b data-i18n="x.wait">waiting for a desk</b></span>
+<i class="pod"></i><p class="msg"><small data-i18n="x.example">example</small><span data-i18n="x.msg1">which file has the total?</span></p></div></figure>
+<div class="grid"><div class="copy-col right glass"><p class="kicker"><span data-i18n="desks.kicker">The desks</span><span class="stamp c nojs-only" aria-hidden="true">CLAIMED</span></p>
+<h2 data-i18n="desks.title" id="desks-h">A few agents, one desk each</h2>
+<p data-i18n="desks.body" class="lead">Two agents work at a time unless you set another number. A third has to wait for a free desk. They send each other messages, and in Claude Code a write outside the card is rejected.</p><div class="cmd"><pre tabindex="0"><code data-i18n="desks.command">/ai-office:run --maxagents 2 fix the failing checkout test</code></pre><button type="button" class="copy js-only" data-copy><span class="idle" data-i18n="ui.copy">Copy</span><span class="ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" pathLength="1" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="ui.copied">Copied</span></span></button></div><p><a data-i18n="desks.cta" class="more" href="#gate">Walk to the gate</a></p></div></div>
+</section>
+<section id="gate" class="chapter gate " aria-labelledby="gate-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch4-m.webp" width="1080" height="1350"><img src="assets/frames/ch4.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture></figure><div class="grid"><div class="copy-col left"><p class="kicker"><span data-i18n="gate.kicker">The gate</span></p>
+<h2 data-i18n="gate.title" id="gate-h">The tests run. The exit code decides.</h2>
+<p data-i18n="gate.body" class="lead">The gate is a command of yours, npm test by default. In Claude Code, a failure sends the agent back to fix it. After 3 failures it is let go and the run is marked NOT VERIFIED.</p></div></div>
+<p class="giant" aria-hidden="true">NOT VERIFIED</p>
+<div id="toy" class="toywrap"><div id="lie"><div class="transcript"><p data-i18n="x.transcript" class="kicker">Example transcript</p><pre tabindex="0">$ npm test
+1 failing
+AI-OFFICE gate FAIL (1/3)</pre><p data-i18n="toy.noscript">With a failing test, the gate answers FAIL whatever the agent says. After 3 failures in Claude Code the run is marked NOT VERIFIED.</p></div></div></div>
+<div class="grid"><div class="copy-col left small"><p data-i18n="gate.note">A passing gate proves your tests pass. It does not prove they are good, or that nobody edited them. Read the diff.</p><p data-i18n="gate.tip">Not using npm test? Name your own command, for example --gate &quot;pytest -q&quot;.</p><p><a data-i18n="gate.cta" class="more" href="#review">Try to get a lie past it</a></p></div></div>
+</section>
+<section id="review" class="chapter review " aria-labelledby="review-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch5-m.webp" width="1080" height="1350"><img src="assets/frames/ch5.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture><div class="notes" aria-hidden="true">
+<span class="tag a" data-at=".18,.41|.34,.51" data-i18n="x.author">author</span><span class="tag b" data-at=".39,.355|.62,.47" data-i18n="x.reviewer">reviewer</span>
+<svg class="arrow" focusable="false"><path pathLength="1"/><path class="head"/></svg><p class="note" data-at=".06,.2|.08,.2" data-to=".335,.5|.53,.57" data-i18n="x.note">Read by someone who didn’t write it</p></div></figure>
+<div class="grid"><div class="copy-col right"><p class="kicker"><span data-i18n="review.kicker">Second opinion</span><span class="stamp r nojs-only" aria-hidden="true">IN REVIEW</span></p>
+<h2 data-i18n="review.title" id="review-h">Someone else reads the work</h2>
+<p data-i18n="review.body" class="lead">The review comes from a separate reviewer agent. The author can't approve their own card. While building AI-OFFICE, an independent review found bugs the authors had missed.</p>
+<p class="roles legend"><span class="a" data-i18n="x.author">author</span><span class="b" data-i18n="x.reviewer">reviewer</span></p><p data-i18n="x.rule" class="rule">The author cannot approve their own work.</p><p><a data-i18n="review.cta" class="more" href="#hosts">Check where it runs</a></p></div></div>
+</section>
+<section id="hosts" class="chapter hosts " aria-labelledby="hosts-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch6-m.webp" width="1080" height="1350"><img src="assets/frames/ch6.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture></figure><div class="grid"><div class="copy-col wide"><p class="kicker"><span data-i18n="hosts.kicker">Where it runs</span><span class="stamp d wide-only" aria-hidden="true">DONE</span></p>
+<h2 data-i18n="hosts.title" id="hosts-h">What we have actually tried</h2>
+<p data-i18n="hosts.body" class="lead">Four coding tools have an adapter. Only two have run the office for real. Tests against a simulated tool don't count as proof.</p><ul class="ledger"><li data-status="verified"><h3>Claude Code</h3><p data-i18n="hosts.list.0.note" class="note">Run on the real app: two agents, two cards, independent review and test gate.</p><p data-i18n="hosts.list.0.label" class="status">Verified</p></li><li data-status="verified"><h3>OpenCode</h3><p data-i18n="hosts.list.1.note" class="note">On 2.6.7, one card was closed from start to finish with its tests passing. That code is on main and not on npm yet.</p><p data-i18n="hosts.list.1.label" class="status">Verified</p></li><li data-status="partial"><h3>Codex</h3><p data-i18n="hosts.list.2.note" class="note">On Codex CLI 0.180.0 it installs and lists its tools. No card has been run there.</p><p data-i18n="hosts.list.2.label" class="status">Partly checked</p></li><li data-status="unverified"><h3>Antigravity</h3><p data-i18n="hosts.list.3.note" class="note">Never run in the real app. Tested only against a simulation.</p><p data-i18n="hosts.list.3.label" class="status">Not verified</p></li></ul>
+<p><a class="more" data-i18n="hosts.cta" href="https://github.com/SOCRAMbt/AI-OFFICE/blob/main/docs/COMPATIBILITY.md">Read the compatibility notes</a></p></div></div>
+</section>
+<section id="join" class="chapter join " aria-labelledby="join-h">
+<figure class="art"><picture><source media="(max-width: 760px)" srcset="assets/frames/ch7-m.webp" width="1080" height="1350"><img src="assets/frames/ch7.webp" width="2400" height="1350" alt="" loading="lazy" decoding="async"></picture></figure><div class="finale"><div class="ticket big" aria-hidden="true"><b data-i18n="card.example">fix the failing checkout test</b><code data-i18n="x.scope">scope: src/checkout/**</code><span class="stamp d">DONE</span></div>
+<p class="kicker"><span data-i18n="join.kicker">Come in</span></p>
+<h2 data-i18n="join.title" id="join-h">There's a free desk</h2>
+<p data-i18n="join.body" class="lead">Get one pull request merged and you have a desk on the project page. No code? Tell us about a time an agent said it was done and it wasn't.</p></div>
+<div class="grid split"><div class="wall"><h3 data-i18n="x.wall">Wall of Lies</h3><div class="slips"><i aria-hidden="true"></i><a href="https://github.com/SOCRAMbt/AI-OFFICE/issues/63" data-i18n="x.slip">Said done. Wasn’t. Tell yours: #63</a><i aria-hidden="true"></i></div><a data-i18n="join.links.1.label" href="https://github.com/SOCRAMbt/AI-OFFICE/issues/63" class="more">Add to the Wall of Lies</a></div>
+<div class="doors"><ul class="rows"><li><a data-i18n="join.links.2.label" href="https://github.com/SOCRAMbt/AI-OFFICE">Read the code</a></li><li><a data-i18n="join.links.0.label" href="https://github.com/SOCRAMbt/AI-OFFICE/issues/62">Pick a first task</a></li><li><a data-i18n="x.video" href="https://github.com/SOCRAMbt/AI-OFFICE/issues/64">Write the next video</a></li><li><a data-i18n="x.coworker" href="https://github.com/SOCRAMbt/AI-OFFICE/issues/65">Draw a coworker</a></li></ul>
+<p><a data-i18n="join.links.3.label" href="https://github.com/SOCRAMbt/AI-OFFICE" class="star">Star it on GitHub</a></p><p data-i18n="join.starNote" class="fine">A star helps other people find it.</p></div></div>
+</section>
 </div>
-
-<section id="how-it-works">
-  <div class="container">
-    <h2>How it works</h2>
-    <p class="sub">The flow below is the OpenCode engine only. In Claude Code, use <code>/ai-office:run</code>.</p>
-    <div class="steps">
-      <div class="step"><div class="n">STEP 01</div><h3>State the goal</h3><p>In OpenCode, ask for <code>Add JWT auth with refresh rotation</code> using the oficina tools. The plan breaks the goal into cards with scope, acceptance criteria and gate.</p></div>
-      <div class="step"><div class="n">STEP 02</div><h3>The team assembles itself</h3><p>The dispatch resolves roles from the catalog or generates them, materializes agents and starts them in parallel with leases. The mesa shows exactly who they are and what card they're on.</p></div>
-      <div class="step"><div class="n">STEP 03</div><h3>It stops with evidence</h3><p>Every card needs a review, passing gates (build, tests, secrets, where the project defines them) and evidence per criterion. Nothing closes on model chatter — evidence lives in <code>.oficina/</code>.</p></div>
-    </div>
-    <div class="features">
-      <div class="feature"><h4>Agent mesa</h4><p>The board shows EXACTLY the dispatched agents: 0 is 0, 3 is 3. Rendered as artifact in <code>.oficina/</code>.</p></div>
-      <div class="feature"><h4>Disk bus</h4><p>Agents ask and answer each other (<code>HELP_REQUEST</code>/<code>HELP_ACCEPT</code>) without losing thread in context.</p></div>
-      <div class="feature"><h4>Executed gates</h4><p>The project's build, typecheck, lint and test scripts run for real, plus a secret scan of the card's files.</p></div>
-      <div class="feature"><h4>Checkpoints & resume</h4><p>If the run is cut, <code>state.json</code> + artifacts + leases are on disk. No starting from scratch.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="compatibility">
-  <div class="container">
-    <h2>Supported agents — honest status</h2>
-    <p class="sub">Native hosts orchestrate their own CLI/plugin — AI-OFFICE never calls a model API itself.</p>
-    <table style="width:100%;border-collapse:collapse;margin-top:16px;">
-      <thead>
-        <tr style="background:var(--panel);"><th style="padding:12px;text-align:left;border:1px solid var(--line);">Agent</th><th style="padding:12px;text-align:center;border:1px solid var(--line);">Status</th><th style="padding:12px;text-align:left;border:1px solid var(--line);">How it plugs in</th><th style="padding:12px;text-align:center;border:1px solid var(--line);">Verified in real host</th></tr>
-      </thead>
-      <tbody>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>OpenCode</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--green);">🔵 Loads</span></td><td style="padding:12px;border:1px solid var(--line);">Engine with cards and evidence</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">Plugin loads; full run not verified</td></tr>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Claude Code</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--green);">✅ Verified</span></td><td style="padding:12px;border:1px solid var(--line);">Test gate and subagent limits</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">✅ Yes</td></tr>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Codex</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>.codex-plugin/plugin.json</code> + office tools, hooks, agents. Simulated host only</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
-        <tr><td style="padding:12px;border:1px solid var(--line);"><b>Antigravity</b></td><td style="text-align:center;padding:12px;border:1px solid var(--line);"><span style="color:var(--yellow);">🟡 Beta</span></td><td style="padding:12px;border:1px solid var(--line);"><code>plugin.json</code> + office tools, hooks, agents. Simulated host only</td><td style="text-align:center;padding:12px;border:1px solid var(--line);">❌ No (needs binary)</td></tr>
-      </tbody>
-    </table>
-    <p style="margin-top:12px;color:var(--dim);font-size:14px;"><b>Honesty Policy</b>: "Not tested = not certified". Only Claude Code has a verified live gated run, made before the latest fixes. The published npm 5.3.0 has <a href="COMPATIBILITY.md">known problems</a> that are fixed in the repository but not yet released.</p>
-  </div>
-</section>
-
-<section id="why">
-  <div class="container">
-    <h2>Why AI-OFFICE?</h2>
-    <p class="sub">Because "it works on my machine" is not a release criterion. Which host enforces what is in the table above.</p>
-    <div class="features">
-      <div class="feature"><h4>No "done" without proof</h4><p>OpenCode: every acceptance criterion needs evidence. Claude Code: the test command must exit 0.</p></div>
-      <div class="feature"><h4>Real gates</h4><p>OpenCode: build, typecheck, lint, test and secret scan must pass where the project defines them. No "looks good".</p></div>
-      <div class="feature"><h4>Shared state, no collisions</h4><p>OpenCode: leases, tripwire, bus, roster, all on disk, so agents don't step on each other.</p></div>
-      <div class="feature"><h4>Resumable</h4><p>OpenCode: state, leases and artifacts stay on disk after you stop the run.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="roadmap">
-  <div class="container">
-    <h2>Roadmap</h2>
-    <ul style="list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
-      <li class="feature"><h4>Real-host verification</h4><p>Codex and Antigravity in a real host; a full gated run in OpenCode</p></li>
-      <li class="feature"><h4>HostAdapter auto-docs</h4><p>Contract documentation generated from code</p></li>
-      <li class="feature"><h4>More built-in roles</h4><p>Expanding the specialist catalog</p></li>
-    </ul>
-  </div>
-</section>
-
-<div class="container">
-  <footer>
-    <span><strong>AI-OFFICE</strong> · MIT · <a href="https://github.com/SOCRAMbt/AI-OFFICE">github.com/SOCRAMbt/AI-OFFICE</a> · <a href="https://www.npmjs.com/package/ai-office-cli">npm</a></span>
-  </footer>
-</div>
-
+</main>
+<footer><p data-i18n="join.footer">AI-OFFICE is open source under the MIT license.</p><p><a href="https://github.com/SOCRAMbt/AI-OFFICE">github.com/SOCRAMbt/AI-OFFICE</a> · <a href="https://www.npmjs.com/package/ai-office-cli">npm</a></p></footer>
+<div class="ticket rider" aria-hidden="true"><small data-i18n="x.example">example</small><b data-i18n="card.example">fix the failing checkout test</b><code data-i18n="x.scope">scope: src/checkout/**</code><span class="stamp q">QUEUED</span></div>
+<p class="sr" role="status" id="say"></p>
+<script src="assets/demo/lie.js" defer></script>
+<script src="js/copy.js" defer></script>
+<script src="js/main.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,97 @@
+/* AI-OFFICE "The floating office" — design tokens. Owner: Design Director.
+   Copy this file together with the fonts/ folder; keep them side by side (URLs are relative).
+   All fonts OFL (licences in fonts/). ~130 KB total. Read storyboard.md for usage. */
+
+@font-face{font-family:"Bricolage Office";src:url("fonts/bricolage-display.woff2") format("woff2");font-weight:500 800;font-stretch:75% 100%;font-display:swap}
+@font-face{font-family:"Instrument Office";src:url("fonts/instrument-sans-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Instrument Office";src:url("fonts/instrument-sans-700.woff2") format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"Mono Office";src:url("fonts/jetbrains-mono.woff2") format("woff2");font-weight:400 700;font-display:swap}
+
+:root{
+  /* Surfaces: porcelain that carries the sky's cool light. Never cream, never #fff/#000. */
+  --pearl:      oklch(0.965 0.008 225);
+  --porcelain:  oklch(0.988 0.004 90);   /* card + robot shell only */
+  --mist:       oklch(0.915 0.022 230);
+  --sky-blue:   oklch(0.780 0.070 240);  /* blue hour, top of sky */
+  --sky-peach:  oklch(0.870 0.075 65);   /* golden hour, horizon */
+
+  /* Petrol: ink and the one dark room (gate) */
+  --ink:        oklch(0.270 0.045 210);  /* headlines, body  */
+  --ink-soft:   oklch(0.420 0.045 210);  /* secondary; lightest text allowed on pearl */
+  --teal:       oklch(0.500 0.078 198);  /* carousel wall; links, lines */
+  --teal-deep:  oklch(0.340 0.060 205);  /* gate + join grounds */
+  --on-dark:      var(--pearl);
+  --on-dark-soft: oklch(0.860 0.030 205);
+
+  /* Amber: the task card's light. Fills and light, not small text on pearl. */
+  --amber:      oklch(0.780 0.155 70);
+  --amber-hot:  oklch(0.700 0.180 50);
+  --amber-ink:  oklch(0.500 0.115 55);   /* amber that is readable as text on pearl */
+
+  /* States: always paired with a word, never color alone */
+  --fail:       oklch(0.530 0.190 28);
+  --fail-on-dark: oklch(0.760 0.150 30);
+  --pass:       oklch(0.490 0.100 165);
+  --pass-on-dark: oklch(0.840 0.130 165);
+
+  /* Glass and capsule light */
+  --glass:        oklch(0.990 0.004 225 / 0.72);  /* text panels over posters */
+  --glass-thin:   oklch(0.990 0.004 225 / 0.30);
+  --glass-edge:   oklch(1 0 0 / 0.85);
+  --glass-shade:  oklch(0.340 0.060 215 / 0.14);
+  --glass-blur:   14px;
+  --shadow-float: 0 2px 4px oklch(0.34 0.06 215 / .08), 0 28px 60px -24px oklch(0.34 0.06 215 / .32);
+  --glow-amber:   0 0 24px oklch(0.78 0.155 70 / .65);
+
+  /* Sky: paint on body, one continuous descent from blue hour to gold */
+  --sky: linear-gradient(in oklch 180deg,
+    var(--sky-blue) 0%, var(--mist) 12%, var(--pearl) 30%,
+    var(--pearl) 70%, oklch(0.935 0.035 70) 88%, var(--sky-peach) 100%);
+
+  /* Type */
+  --f-display: "Bricolage Office","Bricolage Grotesque",system-ui,sans-serif;
+  --f-body:    "Instrument Office","Instrument Sans",system-ui,sans-serif;
+  --f-mono:    "Mono Office",ui-monospace,Consolas,monospace;
+
+  --t-giant:  clamp(4rem, 13.5vw, 13rem);            /* hero + NOT VERIFIED + DONE only */
+  --t-h2:     clamp(2.75rem, 7vw, 6.5rem);
+  --t-h3:     clamp(1.5rem, 2.4vw, 2.125rem);
+  --t-lead:   clamp(1.1875rem, 1.5vw, 1.5rem);
+  --t-body:   1.0625rem;                             /* 17px */
+  --t-small:  0.9375rem;                             /* 15px — floor, nothing smaller */
+  --t-code:   clamp(0.9375rem, 1.1vw, 1.0625rem);
+
+  --lh-display: 0.92;
+  --lh-h2:      0.98;
+  --lh-body:    1.55;
+  --ls-giant:  -0.038em;
+  --ls-h2:     -0.026em;
+  --w-display:  800;
+  --w-h3:       700;
+  --measure:    34ch;    /* chapter body */
+  --measure-wide: 60ch;
+
+  /* Space (4px base) */
+  --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem;
+  --s-6: 2rem;   --s-7: 3rem;  --s-8: 4.5rem; --s-9: 7rem; --s-10: 10rem;
+  --gutter: clamp(1.25rem, 6vw, 7rem);
+  --chapter-pad: clamp(4.5rem, 12vh, 9rem);
+
+  /* Shape: porcelain = soft, tickets = crisp */
+  --r-card: 10px;
+  --r-panel: 28px;
+  --r-tube: 999px;
+  --hair: 1px;
+
+  /* Motion */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);      /* arrivals */
+  --ease-inout:  cubic-bezier(0.76, 0, 0.24, 1);     /* travel */
+  --ease-stamp:  cubic-bezier(0.3, 1.7, 0.45, 1);    /* stamps, gate only */
+  --d-fast: 160ms; --d-med: 420ms; --d-slow: 900ms; --stagger: 80ms;
+
+  --z-sky: -2; --z-tube: 1; --z-content: 2; --z-ticket: 3; --z-nav: 10;
+}
+
+::selection{background:var(--amber);color:var(--ink)}
+:focus-visible{outline:3px solid var(--teal-deep);outline-offset:3px;box-shadow:0 0 0 7px var(--amber)}
+@media (prefers-reduced-motion:reduce){:root{--d-fast:1ms;--d-med:1ms;--d-slow:1ms;--stagger:0ms}}

@@ -65,6 +65,8 @@ Abre una sesión nueva y escribe `/ai-office:run arregla el test que falla`.
 | Cards, roles y bus de mensajes | ✅ | ✅ | 🧪 | 🧪 |
 | Evidencia guardada en disco | ✅ | ✅ | 🧪 | 🧪 |
 | Verificado en una sesión real | ✅ | ➖ carga y lanza subagente | ❌ | ❌ |
+| Última corrida real | 2026-12-30 | 2026-12-31 | — | — |
+| Versión del plugin en esa corrida | 5.6.1 | `main`, sin publicar | — | — |
 
 ✅ se cumple por código · 🧪 construido y con tests, falta probarlo en el host real · ➖ parcial · ❌ todavía no
 
